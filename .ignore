@@ -1,0 +1,11 @@
+.venv/
+node_modules/
+tmp/
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.mid
+*.onnx
+__pycache__/
+.pytest_cache/
