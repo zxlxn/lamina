@@ -1,0 +1,2 @@
+# Optional RoFormer vocal/instrumental separation engine (install separately to avoid dependency conflicts)
+audio-separator>=0.24.0

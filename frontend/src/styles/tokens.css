@@ -1,0 +1,48 @@
+:root {
+  /* Light Minimal Surfaces & Borders */
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #f1f5f9;
+  --border-hairline: #e2e8f0;
+
+  /* WCAG AA Contrast Typography */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+
+  /* Pastel Aurora Stems & Accents (Graphic Pastel + Deep Text) */
+  --stem-vocals-bar: #5eead4;
+  --stem-vocals-text: #0f766e;
+
+  --stem-guitar-bar: #7dd3fc;
+  --stem-guitar-text: #0369a1;
+
+  --stem-piano-bar: #a5b4fc;
+  --stem-piano-text: #3730a3;
+
+  --stem-bass-bar: #4fd1c5;
+  --stem-bass-text: #115e59;
+
+  --stem-drums-bar: #93a8d8;
+  --stem-drums-text: #1e3a8a;
+
+  --stem-other-bar: #cbd5e1;
+  --stem-other-text: #475569;
+
+  /* Semantic Status (Solid, no neon glow) */
+  --status-ok-bg: #f0fdfa;
+  --status-ok-text: #0f766e;
+  --status-ok-border: #99f6e4;
+
+  --status-err-bg: #fef2f2;
+  --status-err-text: #b91c1c;
+  --status-err-border: #fecaca;
+
+  /* Typography (CJK + Apple Silicon SF Pro safe stack) */
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Pretendard", "Apple SD Gothic Neo", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Geometry */
+  --radius-floating: 16px;
+  --radius-card: 8px;
+  --radius-control: 6px;
+}

@@ -1,0 +1,14 @@
+.venv/
+node_modules/
+tmp/
+frontend/dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.mid
+*.onnx
