@@ -96,6 +96,29 @@ export function getStemDownloadUrl(
   return `/api/audio/${encodeURIComponent(sha256)}/download/${encodeURIComponent(track)}?format=${encodeURIComponent(format)}&engine=${encodeURIComponent(engine)}`;
 }
 
+export function getMidiTrackDownloadUrl(
+  sha256: string,
+  track: string,
+  optionsHash: string,
+): string {
+  return `/api/midi/${encodeURIComponent(sha256)}/download/${encodeURIComponent(track)}?options_hash=${encodeURIComponent(optionsHash)}`;
+}
+
+export function getMidiMultitrackDownloadUrl(
+  sha256: string,
+  optionsHash: string,
+): string {
+  return `/api/midi/${encodeURIComponent(sha256)}/download/all-multitrack?options_hash=${encodeURIComponent(optionsHash)}`;
+}
+
+export function getDawPackDownloadUrl(
+  sha256: string,
+  engine: SeparationEngineId,
+  optionsHash: string,
+): string {
+  return `/api/midi/${encodeURIComponent(sha256)}/export-daw-pack?engine=${encodeURIComponent(engine)}&options_hash=${encodeURIComponent(optionsHash)}`;
+}
+
 function parseFilenameFromContentDisposition(
   header: string | null,
   fallback: string,

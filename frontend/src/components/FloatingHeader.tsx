@@ -98,7 +98,7 @@ export function FloatingHeader({
                   ? messages.header.backendOffline
                   : messages.header.checking}
             </span>
-            <span className="mono-num">M2</span>
+            <span className="mono-num">M3</span>
           </div>
         </div>
       </div>

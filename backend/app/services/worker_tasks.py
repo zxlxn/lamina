@@ -8,8 +8,9 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from app.schemas import STEM_NAMES, SeparationEngineId
+from app.schemas import MidiCleanOptions, STEM_NAMES, SeparationEngineId
 from app.services.audio_metadata import probe_audio_metadata
+from app.services.cache import CacheManager
 from app.services.separation.base import cleanup_memory, compute_waveform_peaks
 
 
@@ -26,6 +27,7 @@ def run_isolated_task(
     ffmpeg_bin: str,
     ffprobe_bin: str,
     max_duration_seconds: float,
+    basic_pitch_onnx_path: str,
     options: dict[str, Any],
     event_queue: Any,
 ) -> None:
@@ -139,6 +141,61 @@ def run_isolated_task(
                     "stems": stem_urls,
                     "peaks": peaks,
                 }
+                event_queue.put(
+                    (
+                        "succeeded",
+                        {"worker_pid": worker_pid, "result": result},
+                    )
+                )
+            elif job_type == "transcribe_midi":
+                from app.services.midi import (
+                    compute_midi_options_hash,
+                    run_midi_transcription_pipeline,
+                )
+
+                midi_opts = MidiCleanOptions.model_validate(options)
+                cache = CacheManager(Path(cache_dir))
+                stem_paths = cache.get_all_stem_paths(sha256, midi_opts.engine)
+                if stem_paths is None:
+                    raise FileNotFoundError(
+                        f"Separated stems not found for sha256={sha256}, engine={midi_opts.engine}"
+                    )
+
+                sep_meta = cache.get_job_result(
+                    sha256, f"separate_stems__{midi_opts.engine}"
+                ) or {}
+                bpm = float(sep_meta.get("bpm") or 120.0)
+                key_tonic = str(sep_meta.get("key_tonic") or "C")
+                key_mode = (
+                    "minor" if sep_meta.get("key_mode") == "minor" else "major"
+                )
+                key_label = str(sep_meta.get("key_label") or f"{key_tonic} {key_mode}")
+
+                options_hash = compute_midi_options_hash(midi_opts)
+                midi_dir = cache.get_midi_dir(sha256, options_hash)
+
+                def _emit_midi_progress(pct: float, stage: str) -> None:
+                    event_queue.put(
+                        (
+                            "progress",
+                            {"progress": float(pct), "stage": stage},
+                        )
+                    )
+
+                result = run_midi_transcription_pipeline(
+                    sha256=sha256,
+                    stem_paths=stem_paths,
+                    midi_dir=midi_dir,
+                    options=midi_opts,
+                    bpm=bpm,
+                    key_tonic=key_tonic,
+                    key_mode=key_mode,
+                    key_label=key_label,
+                    onnx_model_path=Path(basic_pitch_onnx_path),
+                    ffmpeg_bin=ffmpeg_bin,
+                    on_progress=_emit_midi_progress,
+                )
+                result["worker_pid"] = worker_pid
                 event_queue.put(
                     (
                         "succeeded",

@@ -9,8 +9,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from app.schemas import JobRecord, JobType
+from app.schemas import JobRecord, JobType, MidiCleanOptions
 from app.services.cache import CacheManager, write_json_atomic
+from app.services.midi import compute_midi_options_hash
 from app.services.worker_tasks import run_isolated_task
 
 
@@ -24,6 +25,7 @@ class JobManager:
         ffmpeg_bin: str = "ffmpeg",
         ffprobe_bin: str = "ffprobe",
         max_duration_seconds: float = 600.0,
+        basic_pitch_onnx_path: Path | None = None,
     ) -> None:
         self.cache = cache
         self.jobs_dir = jobs_dir
@@ -31,6 +33,10 @@ class JobManager:
         self.ffmpeg_bin = ffmpeg_bin
         self.ffprobe_bin = ffprobe_bin
         self.max_duration_seconds = max_duration_seconds
+        self.basic_pitch_onnx_path = (
+            basic_pitch_onnx_path
+            or Path.home() / ".cache" / "lamina" / "models" / "nmp.onnx"
+        )
         self._mp_ctx = multiprocessing.get_context("spawn")
         self._lock = threading.RLock()
         self._jobs: dict[str, JobRecord] = {}
@@ -52,6 +58,10 @@ class JobManager:
                 return None
             engine = str(options.get("engine", "htdemucs_6s"))
             return f"separate_stems__{engine}"
+        if job_type == "transcribe_midi":
+            midi_opts = MidiCleanOptions.model_validate(options)
+            options_hash = compute_midi_options_hash(midi_opts)
+            return f"transcribe_midi__{options_hash}"
         if not options:
             return job_type
         return None
@@ -65,6 +75,13 @@ class JobManager:
         if job_type == "separate_stems":
             engine = str(options.get("engine", "htdemucs_6s"))
             return self.cache.get_all_stem_paths(sha256, engine) is not None
+        if job_type == "transcribe_midi":
+            midi_opts = MidiCleanOptions.model_validate(options)
+            options_hash = compute_midi_options_hash(midi_opts)
+            return (
+                self.cache.get_midi_multitrack_path(sha256, options_hash).exists()
+                and self.cache.get_midi_notes_json_path(sha256, options_hash).exists()
+            )
         return True
 
     def _save_job(self, record: JobRecord) -> None:
@@ -94,6 +111,14 @@ class JobManager:
         if audio_path is None:
             raise FileNotFoundError(f"No uploaded audio found for sha256={sha256}")
 
+        if job_type == "transcribe_midi":
+            midi_opts = MidiCleanOptions.model_validate(opts)
+            if self.cache.get_all_stem_paths(sha256, midi_opts.engine) is None:
+                raise FileNotFoundError(
+                    f"Separated stems not found for sha256={sha256}, engine={midi_opts.engine}. "
+                    "Run 6-stem separation before MIDI transcription."
+                )
+
         cache_key = self._resolve_cache_key(job_type, opts)
         if (
             not force
@@ -102,6 +127,10 @@ class JobManager:
         ):
             cached_result = self.cache.get_job_result(sha256, cache_key)
             if cached_result is not None:
+                if job_type == "transcribe_midi" and "options_hash" in cached_result:
+                    self.cache.save_latest_midi_hash(
+                        sha256, str(cached_result["options_hash"])
+                    )
                 now = time.time()
                 record = JobRecord(
                     job_id=uuid.uuid4().hex,
@@ -146,6 +175,7 @@ class JobManager:
                 self.ffmpeg_bin,
                 self.ffprobe_bin,
                 self.max_duration_seconds,
+                str(self.basic_pitch_onnx_path),
                 opts,
                 event_queue,
             ),
@@ -158,7 +188,7 @@ class JobManager:
 
         monitor = threading.Thread(
             target=self._monitor_worker,
-            args=(job_id, sha256, cache_key, proc, event_queue),
+            args=(job_id, sha256, job_type, cache_key, proc, event_queue),
             daemon=True,
             name=f"lamina-job-{job_id[:8]}",
         )
@@ -172,6 +202,7 @@ class JobManager:
         self,
         job_id: str,
         sha256: str,
+        job_type: JobType,
         cache_key: str | None,
         proc: Any,
         event_queue: Any,
@@ -190,6 +221,7 @@ class JobManager:
                                     self._apply_event(
                                         job_id,
                                         sha256,
+                                        job_type,
                                         cache_key,
                                         event_name,
                                         payload,
@@ -203,7 +235,7 @@ class JobManager:
 
                 terminal_received = (
                     self._apply_event(
-                        job_id, sha256, cache_key, event_name, payload
+                        job_id, sha256, job_type, cache_key, event_name, payload
                     )
                     or terminal_received
                 )
@@ -234,6 +266,7 @@ class JobManager:
         self,
         job_id: str,
         sha256: str,
+        job_type: JobType,
         cache_key: str | None,
         event_name: str,
         payload: dict[str, Any],
@@ -261,6 +294,8 @@ class JobManager:
             result = payload.get("result") or {}
             if cache_key is not None:
                 self.cache.save_job_result(sha256, cache_key, result)
+            if job_type == "transcribe_midi" and "options_hash" in result:
+                self.cache.save_latest_midi_hash(sha256, str(result["options_hash"]))
             self._update_job(
                 job_id,
                 status="succeeded",

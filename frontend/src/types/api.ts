@@ -17,6 +17,19 @@ export const STEM_NAMES: StemName[] = [
   "other",
 ];
 
+export type MidiTrackName =
+  | "vocals"
+  | "drums"
+  | "bass"
+  | "guitar"
+  | "guitar_lead"
+  | "guitar_rhythm"
+  | "piano"
+  | "other";
+
+export type QuantizeGrid = "off" | "1/8" | "1/16";
+export type MidiBackendType = "onnx_coreml" | "onnx_cpu" | "dsp_fallback";
+
 export type SeparationEngineId = "htdemucs_6s" | "roformer_hybrid";
 export type AudioExportFormat = "mp3" | "wav";
 
@@ -38,7 +51,11 @@ export interface UploadResponse {
   metadata: AudioMetadata;
 }
 
-export type JobType = "analyze_metadata" | "separate_stems" | "echo_check";
+export type JobType =
+  | "analyze_metadata"
+  | "separate_stems"
+  | "transcribe_midi"
+  | "echo_check";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";
 
 export interface JobCreateRequest {
@@ -61,6 +78,51 @@ export interface SeparationResult {
   peaks: Record<StemName, number[]>;
 }
 
+export interface MidiCleanOptions {
+  engine: SeparationEngineId;
+  ghost_note_cut: boolean;
+  ghost_note_min_ms: number;
+  quantize: QuantizeGrid;
+  key_snap: boolean;
+  multi_guitar_split: boolean;
+}
+
+export interface MidiTrackSummary {
+  track: MidiTrackName;
+  program: number;
+  is_drum: boolean;
+  note_count: number;
+  raw_note_count: number;
+  removed_ghost_notes: number;
+  snapped_key_notes: number;
+  download_url: string;
+}
+
+export interface MidiTranscriptionResult {
+  sha256: string;
+  options_hash: string;
+  engine: SeparationEngineId;
+  bpm: number;
+  key_tonic: string;
+  key_mode: "major" | "minor";
+  key_label: string;
+  backend: MidiBackendType;
+  backend_detail: string;
+  options: MidiCleanOptions;
+  guitar_split?: {
+    collision_clusters?: number;
+    lcr_energy?: {
+      left: number;
+      center: number;
+      right: number;
+    };
+  };
+  tracks: MidiTrackSummary[];
+  multitrack_download_url: string;
+  daw_pack_download_url: string;
+  notes_json_path: string;
+}
+
 export interface JobRecord {
   job_id: string;
   sha256: string;
@@ -72,7 +134,11 @@ export interface JobRecord {
   worker_pid: number | null;
   created_at: number;
   updated_at: number;
-  result: SeparationResult | Record<string, unknown> | null;
+  result:
+    | SeparationResult
+    | MidiTranscriptionResult
+    | Record<string, unknown>
+    | null;
   error: string | null;
   stderr: string | null;
 }

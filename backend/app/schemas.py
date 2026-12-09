@@ -14,10 +14,23 @@ STEM_NAMES: tuple[StemName, ...] = (
     "other",
 )
 
+MidiTrackName = Literal[
+    "vocals",
+    "drums",
+    "bass",
+    "guitar",
+    "guitar_lead",
+    "guitar_rhythm",
+    "piano",
+    "other",
+]
+QuantizeGrid = Literal["off", "1/8", "1/16"]
+MidiBackendType = Literal["onnx_coreml", "onnx_cpu", "dsp_fallback"]
+
 SeparationEngineId = Literal["htdemucs_6s", "roformer_hybrid"]
 AudioExportFormat = Literal["mp3", "wav"]
 
-JobType = Literal["analyze_metadata", "separate_stems", "echo_check"]
+JobType = Literal["analyze_metadata", "separate_stems", "transcribe_midi", "echo_check"]
 JobStatus = Literal["queued", "running", "succeeded", "failed"]
 
 
@@ -63,6 +76,26 @@ class EngineInfo(BaseModel):
     id: SeparationEngineId
     available: bool
     detail: str
+
+
+class MidiCleanOptions(BaseModel):
+    engine: SeparationEngineId = "htdemucs_6s"
+    ghost_note_cut: bool = True
+    ghost_note_min_ms: float = Field(default=50.0, ge=0.0, le=500.0)
+    quantize: QuantizeGrid = "1/16"
+    key_snap: bool = True
+    multi_guitar_split: bool = True
+
+
+class MidiTrackSummary(BaseModel):
+    track: MidiTrackName
+    program: int
+    is_drum: bool
+    note_count: int
+    raw_note_count: int
+    removed_ghost_notes: int
+    snapped_key_notes: int
+    download_url: str
 
 
 class JobCreateRequest(BaseModel):

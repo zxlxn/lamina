@@ -12,6 +12,7 @@ from typing import Any
 from app.schemas import (
     AudioExportFormat,
     AudioMetadata,
+    MidiTrackName,
     STEM_NAMES,
     StemName,
     UploadResponse,
@@ -40,7 +41,7 @@ def write_json_atomic(target: Path, payload: dict[str, Any]) -> None:
 
 
 class CacheManager:
-    """Content-addressed SHA-256 cache for uploads, job outputs, and stems."""
+    """Content-addressed SHA-256 cache for uploads, job outputs, stems, and MIDI."""
 
     def __init__(self, cache_dir: Path) -> None:
         self.cache_dir = cache_dir
@@ -82,6 +83,33 @@ class CacheManager:
         fmt: AudioExportFormat,
     ) -> Path:
         return self._entry_dir(sha256) / "exports" / engine / f"{track}.{fmt}"
+
+    def get_midi_dir(self, sha256: str, options_hash: str) -> Path:
+        return self._entry_dir(sha256) / "midi" / options_hash
+
+    def get_midi_track_path(
+        self, sha256: str, options_hash: str, track: MidiTrackName
+    ) -> Path:
+        return self.get_midi_dir(sha256, options_hash) / f"{track}.mid"
+
+    def get_midi_multitrack_path(self, sha256: str, options_hash: str) -> Path:
+        return self.get_midi_dir(sha256, options_hash) / "all_multitrack.mid"
+
+    def get_midi_notes_json_path(self, sha256: str, options_hash: str) -> Path:
+        return self.get_midi_dir(sha256, options_hash) / "notes.json"
+
+    def save_latest_midi_hash(self, sha256: str, options_hash: str) -> None:
+        write_json_atomic(
+            self._entry_dir(sha256) / "midi" / "latest.json",
+            {"options_hash": options_hash, "updated_at": time.time()},
+        )
+
+    def get_latest_midi_hash(self, sha256: str) -> str | None:
+        latest_path = self._entry_dir(sha256) / "midi" / "latest.json"
+        if not latest_path.exists():
+            return None
+        data = json.loads(latest_path.read_text(encoding="utf-8"))
+        return data.get("options_hash")
 
     def has_upload(self, sha256: str) -> bool:
         return (

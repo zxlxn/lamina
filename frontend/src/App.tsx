@@ -10,6 +10,7 @@ import {
 import { StemMixerEngine } from "./audio/StemMixerEngine";
 import { FloatingHeader } from "./components/FloatingHeader";
 import { FloatingTransportBar } from "./components/FloatingTransportBar";
+import { MidiPanel } from "./components/MidiPanel";
 import { StemMixer } from "./components/StemMixer";
 import { UploadZone } from "./components/UploadZone";
 import { useI18n } from "./i18n/I18nContext";
@@ -18,6 +19,8 @@ import {
   type AudioExportFormat,
   type EngineInfo,
   type JobRecord,
+  type MidiCleanOptions,
+  type MidiTranscriptionResult,
   type SeparationEngineId,
   type SeparationResult,
   type StemName,
@@ -33,6 +36,19 @@ function createDefaultTracks(): Record<StemName, TrackMixSetting> {
   return out;
 }
 
+function createDefaultMidiOptions(
+  engine: SeparationEngineId,
+): MidiCleanOptions {
+  return {
+    engine,
+    ghost_note_cut: true,
+    ghost_note_min_ms: 50,
+    quantize: "1/16",
+    key_snap: true,
+    multi_guitar_split: true,
+  };
+}
+
 function isSeparationResult(
   result: JobRecord["result"],
 ): result is SeparationResult {
@@ -42,6 +58,18 @@ function isSeparationResult(
       "stems" in result &&
       "peaks" in result &&
       "bpm" in result,
+  );
+}
+
+function isMidiResult(
+  result: JobRecord["result"],
+): result is MidiTranscriptionResult {
+  return Boolean(
+    result &&
+      typeof result === "object" &&
+      "options_hash" in result &&
+      "tracks" in result &&
+      "multitrack_download_url" in result,
   );
 }
 
@@ -76,6 +104,15 @@ export function App() {
   const [mixerError, setMixerError] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] =
     useState<AudioExportFormat | null>(null);
+
+  const [midiOptions, setMidiOptions] = useState<MidiCleanOptions>(() =>
+    createDefaultMidiOptions("htdemucs_6s"),
+  );
+  const [midiJob, setMidiJob] = useState<JobRecord | null>(null);
+  const [midiSubmitting, setMidiSubmitting] = useState(false);
+  const [midiResult, setMidiResult] =
+    useState<MidiTranscriptionResult | null>(null);
+  const [midiError, setMidiError] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [durationSeconds, setDurationSeconds] = useState(0);
@@ -118,6 +155,7 @@ export function App() {
     };
   }, []);
 
+  // Poll stem separation job
   useEffect(() => {
     if (!job || (job.status !== "queued" && job.status !== "running")) {
       return;
@@ -140,6 +178,44 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [job]);
 
+  // Poll MIDI transcription job
+  useEffect(() => {
+    if (
+      !midiJob ||
+      (midiJob.status !== "queued" && midiJob.status !== "running")
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      fetchJob(midiJob.job_id)
+        .then((latest) => setMidiJob(latest))
+        .catch((err: unknown) => {
+          setMidiJob((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: "failed",
+                  error: err instanceof Error ? err.message : String(err),
+                }
+              : prev,
+          );
+        });
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, [midiJob]);
+
+  // Capture MIDI result on completion
+  useEffect(() => {
+    if (
+      midiJob &&
+      midiJob.status === "succeeded" &&
+      midiJob.job_type === "transcribe_midi" &&
+      isMidiResult(midiJob.result)
+    ) {
+      setMidiResult(midiJob.result);
+    }
+  }, [midiJob]);
+
   // Load separated stems into WebAudio mixer when job succeeds
   useEffect(() => {
     if (
@@ -155,6 +231,7 @@ export function App() {
     let cancelled = false;
 
     setSeparation(result);
+    setMidiOptions((prev) => ({ ...prev, engine: result.engine }));
     setMixerReady(false);
     setStemsLoading(true);
     setMixerError(null);
@@ -190,16 +267,13 @@ export function App() {
     return () => {
       cancelled = true;
     };
-    // Intentionally load only when a separation job completes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job?.job_id, job?.status]);
 
-  // Keep WebAudio GainNodes synced with faders/M/S
   useEffect(() => {
     mixerEngine.updateTrackMix(tracks);
   }, [mixerEngine, tracks]);
 
-  // Keep React play state aligned if playback reaches natural end
   useEffect(() => {
     if (!isPlaying) return;
     const id = window.setInterval(() => {
@@ -219,6 +293,9 @@ export function App() {
     setSeparation(null);
     setMixerReady(false);
     setMixerError(null);
+    setMidiJob(null);
+    setMidiResult(null);
+    setMidiError(null);
     setLoopEnabled(false);
     setLoopStart(null);
     setLoopEnd(null);
@@ -241,6 +318,8 @@ export function App() {
     setIsPlaying(false);
     setJobSubmitting(true);
     setUploadError(null);
+    setMidiJob(null);
+    setMidiResult(null);
     try {
       const created = await createJob({
         sha256: upload.sha256,
@@ -253,6 +332,31 @@ export function App() {
       setUploadError(err instanceof Error ? err.message : String(err));
     } finally {
       setJobSubmitting(false);
+    }
+  };
+
+  const handleRunMidi = async (force: boolean) => {
+    if (!upload || !separation) return;
+    setMidiSubmitting(true);
+    setMidiError(null);
+    try {
+      const created = await createJob({
+        sha256: upload.sha256,
+        job_type: "transcribe_midi",
+        force,
+        options: {
+          ...midiOptions,
+          engine: separation.engine,
+        },
+      });
+      setMidiJob(created);
+      if (created.status === "succeeded" && isMidiResult(created.result)) {
+        setMidiResult(created.result);
+      }
+    } catch (err: unknown) {
+      setMidiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMidiSubmitting(false);
     }
   };
 
@@ -326,8 +430,7 @@ export function App() {
 
   const handleReturnToStart = async () => {
     if (!mixerReady) return;
-    const target =
-      loopEnabled && loopStart !== null ? loopStart : 0;
+    const target = loopEnabled && loopStart !== null ? loopStart : 0;
     await mixerEngine.seek(target);
   };
 
@@ -351,7 +454,8 @@ export function App() {
 
   const handleSetB = async () => {
     const pos = mixerEngine.getCurrentTime();
-    const startVal = loopStart !== null && loopStart < pos - 0.05 ? loopStart : 0;
+    const startVal =
+      loopStart !== null && loopStart < pos - 0.05 ? loopStart : 0;
     const nextEnabled = pos > startVal + 0.05;
     setLoopStart(startVal);
     setLoopEnd(pos);
@@ -415,6 +519,22 @@ export function App() {
           onApplyPreset={handleApplyPreset}
           onExportMix={handleExportMix}
           onSeek={handleSeek}
+        />
+
+        <MidiPanel
+          sha256={upload?.sha256 ?? null}
+          separationEngine={separation?.engine ?? selectedEngine}
+          hasSeparatedStems={separation !== null}
+          keyLabel={separation?.key_label ?? null}
+          options={midiOptions}
+          onChangeOptions={(patch) =>
+            setMidiOptions((prev) => ({ ...prev, ...patch }))
+          }
+          midiJob={midiJob}
+          midiSubmitting={midiSubmitting}
+          midiResult={midiResult}
+          midiError={midiError}
+          onRunMidi={handleRunMidi}
         />
       </main>
 

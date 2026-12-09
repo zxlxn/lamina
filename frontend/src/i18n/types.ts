@@ -45,6 +45,15 @@ export interface Messages {
     separating_stems: string;
     writing_stems: string;
     computing_peaks: string;
+    transcribing_vocals: string;
+    transcribing_guitar: string;
+    splitting_multi_guitar: string;
+    transcribing_bass: string;
+    transcribing_piano: string;
+    transcribing_other: string;
+    transcribing_drums: string;
+    cleaning_midi: string;
+    building_multitrack: string;
     completed: string;
     cache_hit: string;
     failed: string;
@@ -58,6 +67,8 @@ export interface Messages {
     drums: string;
     bass: string;
     guitar: string;
+    guitar_lead: string;
+    guitar_rhythm: string;
     piano: string;
     other: string;
   };
@@ -79,6 +90,32 @@ export interface Messages {
     downloadWav: string;
     noActiveStemsError: string;
     decodeError: string;
+  };
+  midi: {
+    sectionTitle: string;
+    waitingStemsHint: string;
+    readyHint: string;
+    ghostCutToggle: string;
+    quantizeLabel: string;
+    quantizeOff: string;
+    quantize8: string;
+    quantize16: string;
+    keySnapToggle: string;
+    multiGuitarToggle: string;
+    convertBtn: string;
+    forceReconvertBtn: string;
+    downloadAllMid: string;
+    downloadDawZip: string;
+    downloadTrackMid: string;
+    notesUnit: string;
+    removedGhostsLabel: string;
+    snappedKeyLabel: string;
+    gmProgramPrefix: string;
+    gmDrumChannel: string;
+    backendOnnxCoreml: string;
+    backendOnnxCpu: string;
+    backendDspFallback: string;
+    jobFailedFallback: string;
   };
   transport: {
     play: string;

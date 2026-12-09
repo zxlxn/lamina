@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.audio import router as audio_router
 from app.api.jobs import router as jobs_router
+from app.api.midi import router as midi_router
 from app.api.uploads import router as uploads_router
 from app.config import Settings
 from app.schemas import HealthResponse
@@ -27,6 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ffmpeg_bin=resolved_settings.ffmpeg_bin,
             ffprobe_bin=resolved_settings.ffprobe_bin,
             max_duration_seconds=resolved_settings.max_duration_seconds,
+            basic_pitch_onnx_path=resolved_settings.basic_pitch_onnx_path,
         )
         app.state.settings = resolved_settings
         app.state.cache = cache
@@ -38,7 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Lamina Studio API",
-        version="0.2.0",
+        version="0.3.0",
         lifespan=lifespan,
     )
 
@@ -56,11 +58,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:
-        return HealthResponse(status="ok", service="lamina", milestone="M2")
+        return HealthResponse(status="ok", service="lamina", milestone="M3")
 
     app.include_router(uploads_router)
     app.include_router(jobs_router)
     app.include_router(audio_router)
+    app.include_router(midi_router)
     return app
 
 

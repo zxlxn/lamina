@@ -732,3 +732,92 @@ button:disabled {
     display: none;
   }
 }
+
+/* M3 MIDI Panel (Solid White Minimal, Zero Glass) */
+.midi-options-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.midi-toggles-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.check-pill,
+.select-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-canvas);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.select-pill {
+  padding-right: 4px;
+}
+
+.select-pill .select-control {
+  height: 24px;
+  border: none;
+  background: transparent;
+  padding: 0 4px;
+}
+
+.midi-export-bar {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.midi-track-list {
+  margin-top: 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  background-color: var(--bg-surface);
+}
+
+.midi-track-row {
+  display: grid;
+  grid-template-columns: 165px 100px 105px 1fr 72px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.midi-track-row:last-child {
+  border-bottom: none;
+}
+
+.midi-stat {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.midi-substat {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 860px) {
+  .midi-track-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}

@@ -16,6 +16,6 @@
 ## Milestones
 - M1: 프로젝트 스캐폴딩(FastAPI + Vite/React), Lamina 화이트 미니멀 + 플로팅 리퀴드 글라스 셸(4분쉼표 플랫 SVG 로고 포함), 풀곡 고속 메타데이터 업로드 API, SHA-256 캐시, 프로세스 격리 비동기 Job 매니저, React ErrorBoundary + pytest/build 검증
 - M2: 6스템 풀곡 분리(htdemucs_6s 저메모리 세그먼트 + audio-separator RoFormer 엔진 추상화 옵션), BPM/Key 자동 감지, 6채널 실시간 동기화 WebAudio 믹서(볼륨 0~150%/Mute/Solo/파형·레벨 미터/A-B 루프/보컬·기타 제거 MR 프리셋), 개별 스템 및 커스텀 MR 320kbps MP3/WAV 다운로드(RFC 5987 UTF-8 파일명), KO/JA/EN 3개 국어 UI
-- M3: 전 악기 MIDI 변환(Basic Pitch ONNX/CoreML + 드럼 킥/스네어/하이햇 GM MIDI) + MIDI 자동 클리닝(퀀타이즈/키 스냅/고스트노트 컷) + 멀티트랙 합본 MIDI & DAW ZIP 팩 내보내기
+- M3: 전 악기 MIDI 변환(TensorFlow 금지 · onnxruntime CoreML/CPU Basic Pitch + 오프라인 DSP 폴백 + 드럼 킥/스네어/하이햇 GM Ch.10) + 기타 전용 2트랙 분할(스테레오 L/C/R 분석 + Fretboard-Aware 5프렛/6음 충돌 분리 → guitar_lead / guitar_rhythm) + MIDI 자동 클리닝(고스트노트 50ms 컷 / 1/8·1/16 퀀타이즈 / 원곡 Key 스냅) + M4용 notes.json 캐시 + 멀티트랙 통합 .MID & 6스템+MIDI DAW 원클릭 .ZIP 팩(RFC 5987 UTF-8 파일명) + KO/JA/EN UI
 - M4: 브라우저 경량 피아노롤(잡음 노트 클릭 삭제) + alphaTab(MPL-2.0) 실시간 악보·기타/베이스/드럼 타브 뷰어
 - M5: 실시간 속도(50~120%)·피치 이조(-6~+6 반음) + 같은 Wi-Fi 스마트폰 QR 리모컨

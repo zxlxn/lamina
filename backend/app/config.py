@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     upload_chunk_size: int = 1024 * 1024  # 1 MB
     ffmpeg_bin: str = "ffmpeg"
     ffprobe_bin: str = "ffprobe"
+    basic_pitch_onnx_path: Path = (
+        Path.home() / ".cache" / "lamina" / "models" / "nmp.onnx"
+    )
 
     @property
     def uploads_dir(self) -> Path:
