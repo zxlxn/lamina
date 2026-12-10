@@ -5,6 +5,23 @@
   --bg-surface-muted: #f1f5f9;
   --border-hairline: #e2e8f0;
 
+  /* Apple Liquid Glass Floating Surfaces */
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-sheet-bg: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.85);
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 30px rgba(15, 23, 42, 0.06);
+  --glass-blur: blur(24px) saturate(180%);
+
+  /* Restrained Apple-Minimal Accents & Logo Pastel Key Tints */
+  --accent-primary: #0f172a;
+  --accent-primary-hover: #1e293b;
+  --accent-slate: #334155;
+  --pastel-tint-bg: rgba(125, 211, 252, 0.18);
+  --pastel-tint-border: rgba(125, 211, 252, 0.48);
+  --focus-ring: 0 0 0 3px rgba(125, 211, 252, 0.35);
+
   /* WCAG AA Contrast Typography */
   --text-primary: #0f172a;
   --text-secondary: #475569;
@@ -41,8 +58,12 @@
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Pretendard", "Apple SD Gothic Neo", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Geometry */
+  /* Geometry & Inset Grid */
+  --grid-inset: 12px;
   --radius-floating: 16px;
+  --radius-header: 18px;
+  --radius-window: 20px;
+  --radius-transport: 22px;
   --radius-card: 8px;
   --radius-control: 6px;
 }

@@ -2,12 +2,27 @@ from __future__ import annotations
 
 from typing import Literal
 
-from app.schemas import QuantizeGrid
+from app.schemas import MidiTrackName, QuantizeGrid
 from app.services.midi.types import CleaningStats, NoteEvent
 
 _PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 _MAJOR_INTERVALS = {0, 2, 4, 5, 7, 9, 11}
 _MINOR_INTERVALS = {0, 2, 3, 5, 7, 8, 10}
+
+NO_DEFAULT_KEY_SNAP_TRACKS: set[str] = {
+    "guitar",
+    "guitar_lead",
+    "guitar_rhythm",
+    "bass",
+    "drums",
+}
+
+
+def default_key_snap_for_track(track_name: MidiTrackName | None) -> bool:
+    """Disable default key snapping on guitar/bass/drums to preserve rock/blues chromatic riffs."""
+    if track_name is None:
+        return True
+    return track_name not in NO_DEFAULT_KEY_SNAP_TRACKS
 
 
 def _scale_pitch_classes(tonic: str, mode: Literal["major", "minor"]) -> set[int]:
@@ -38,8 +53,9 @@ def clean_notes(
     ghost_note_cut: bool = True,
     ghost_note_min_ms: float = 50.0,
     quantize: QuantizeGrid = "1/16",
-    key_snap: bool = True,
+    key_snap: bool | None = None,
     is_drum: bool = False,
+    track_name: MidiTrackName | None = None,
 ) -> tuple[list[NoteEvent], CleaningStats]:
     """Apply ghost-note filtering, BPM grid quantization, and key-scale snapping."""
     raw_count = len(notes)
@@ -91,7 +107,10 @@ def clean_notes(
             )
         working = q_notes
 
-    if key_snap and not is_drum:
+    effective_key_snap = (
+        default_key_snap_for_track(track_name) if key_snap is None else key_snap
+    )
+    if effective_key_snap and not is_drum:
         allowed_pcs = _scale_pitch_classes(key_tonic, key_mode)
         s_notes: list[NoteEvent] = []
         for note in working:

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MouseEvent } from "react";
-import { Pause, Play, Repeat, SkipBack } from "lucide-react";
+import { Pause, Play, SkipBack } from "lucide-react";
+import type { MonitorMode } from "../audio/MidiSynthEngine";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
 
@@ -7,41 +8,39 @@ interface FloatingTransportBarProps {
   ready: boolean;
   isPlaying: boolean;
   durationSeconds: number;
-  loopEnabled: boolean;
-  loopStart: number | null;
-  loopEnd: number | null;
   mixerEngine: StemMixerEngine;
+  monitorMode: MonitorMode;
+  blendRatio: number;
+  hasMidi: boolean;
+  studioMode?: boolean;
+  onChangeMonitorMode: (mode: MonitorMode) => void;
+  onChangeBlendRatio: (ratio: number) => void;
   onTogglePlay: () => void;
   onReturnToStart: () => void;
   onSeek: (seconds: number) => void;
-  onSetA: () => void;
-  onSetB: () => void;
-  onToggleLoop: () => void;
-  onClearLoop: () => void;
 }
 
-function formatTimecode(seconds: number): string {
-  const safe = Math.max(0, seconds);
+function formatMinutesSeconds(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
-  return `${String(mins).padStart(2, "0")}:${secs.toFixed(2).padStart(5, "0")}`;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 export function FloatingTransportBar({
   ready,
   isPlaying,
   durationSeconds,
-  loopEnabled,
-  loopStart,
-  loopEnd,
   mixerEngine,
+  monitorMode,
+  blendRatio,
+  hasMidi,
+  studioMode = false,
+  onChangeMonitorMode,
+  onChangeBlendRatio,
   onTogglePlay,
   onReturnToStart,
   onSeek,
-  onSetA,
-  onSetB,
-  onToggleLoop,
-  onClearLoop,
 }: FloatingTransportBarProps) {
   const { messages } = useI18n();
   const fillRef = useRef<HTMLDivElement | null>(null);
@@ -61,7 +60,7 @@ export function FloatingTransportBar({
         fillRef.current.style.width = `${pct.toFixed(2)}%`;
       }
       if (currentTimeRef.current) {
-        currentTimeRef.current.textContent = formatTimecode(pos);
+        currentTimeRef.current.textContent = formatMinutesSeconds(pos);
       }
       rafId = window.requestAnimationFrame(tick);
     };
@@ -80,24 +79,17 @@ export function FloatingTransportBar({
     onSeek(ratio * durationSeconds);
   };
 
-  const loopLeftPct =
-    loopStart !== null && durationSeconds > 0
-      ? Math.max(0, Math.min(100, (loopStart / durationSeconds) * 100))
-      : 0;
-  const loopWidthPct =
-    loopStart !== null &&
-    loopEnd !== null &&
-    loopEnd > loopStart &&
-    durationSeconds > 0
-      ? Math.max(
-          0,
-          Math.min(100 - loopLeftPct, ((loopEnd - loopStart) / durationSeconds) * 100),
-        )
-      : 0;
-
   return (
-    <footer className="floating-transport-wrap">
-      <div className="floating-transport liquid-glass">
+    <footer
+      className={
+        studioMode
+          ? "floating-transport-wrap floating-transport-wrap--studio"
+          : "floating-transport-wrap"
+      }
+    >
+      <div
+        className={`floating-transport liquid-glass glass-window ${studioMode ? "floating-transport--wide" : ""}`}
+      >
         <div className="transport-controls">
           <button
             type="button"
@@ -107,7 +99,7 @@ export function FloatingTransportBar({
             title={messages.transport.returnToStart}
             onClick={onReturnToStart}
           >
-            <SkipBack size={15} />
+            <SkipBack size={15} strokeWidth={1.5} />
           </button>
           <button
             type="button"
@@ -121,76 +113,75 @@ export function FloatingTransportBar({
             }
             onClick={onTogglePlay}
           >
-            {isPlaying ? <Pause size={15} /> : <Play size={15} />}
+            {isPlaying ? (
+              <Pause size={15} strokeWidth={1.5} />
+            ) : (
+              <Play size={15} strokeWidth={1.5} />
+            )}
           </button>
         </div>
 
         <div className="transport-track" onClick={handleTrackClick}>
-          {loopWidthPct > 0 && (
-            <div
-              className="transport-loop-range"
-              style={{
-                left: `${loopLeftPct}%`,
-                width: `${loopWidthPct}%`,
-              }}
-            />
-          )}
           <div ref={fillRef} className="transport-track-fill" />
         </div>
 
-        <div className="transport-ab-group">
-          <button
-            type="button"
-            className={`ab-btn ${loopStart !== null ? "ab-btn--active" : ""}`}
-            disabled={!ready}
-            onClick={onSetA}
-          >
-            {messages.transport.setA}
-            {loopStart !== null ? ` ${formatTimecode(loopStart)}` : ""}
-          </button>
-          <button
-            type="button"
-            className={`ab-btn ${loopEnd !== null ? "ab-btn--active" : ""}`}
-            disabled={!ready}
-            onClick={onSetB}
-          >
-            {messages.transport.setB}
-            {loopEnd !== null ? ` ${formatTimecode(loopEnd)}` : ""}
-          </button>
-          <button
-            type="button"
-            className={`ab-btn ${loopEnabled ? "ab-btn--active" : ""}`}
-            disabled={
-              !ready ||
-              loopStart === null ||
-              loopEnd === null ||
-              loopEnd <= loopStart
-            }
-            onClick={onToggleLoop}
-          >
-            <Repeat
-              size={11}
-              style={{ verticalAlign: "-1px", marginRight: "4px" }}
-            />
-            {loopEnabled
-              ? messages.transport.loopOn
-              : messages.transport.loopOff}
-          </button>
-          {(loopStart !== null || loopEnd !== null) && (
-            <button
-              type="button"
-              className="ab-btn"
-              onClick={onClearLoop}
-            >
-              {messages.transport.clearLoop}
-            </button>
-          )}
+        <div className="transport-time mono-num">
+          <span ref={currentTimeRef}>00:00</span> /{" "}
+          {formatMinutesSeconds(durationSeconds)}
         </div>
 
-        <div className="transport-time mono-num">
-          <span ref={currentTimeRef}>00:00.00</span> /{" "}
-          {formatTimecode(durationSeconds)}
+        <div
+          className="transport-monitor-group"
+          role="group"
+          aria-label={messages.transport.monitorAriaLabel}
+        >
+          <button
+            type="button"
+            className={`monitor-btn ${monitorMode === "stems" ? "monitor-btn--active" : ""}`}
+            onClick={() => onChangeMonitorMode("stems")}
+          >
+            {messages.transport.monitorStems}
+          </button>
+          <button
+            type="button"
+            className={`monitor-btn ${monitorMode === "midi" ? "monitor-btn--active" : ""}`}
+            disabled={!hasMidi}
+            title={!hasMidi ? messages.transport.monitorPreparingHint : undefined}
+            onClick={() => onChangeMonitorMode("midi")}
+          >
+            {messages.transport.monitorMidi}
+          </button>
+          <button
+            type="button"
+            className={`monitor-btn ${monitorMode === "blend" ? "monitor-btn--active" : ""}`}
+            disabled={!hasMidi}
+            title={!hasMidi ? messages.transport.monitorPreparingHint : undefined}
+            onClick={() => onChangeMonitorMode("blend")}
+          >
+            {messages.transport.monitorBlend}
+          </button>
         </div>
+
+        {monitorMode === "blend" && (
+          <div className="transport-balance-wrap">
+            <span className="transport-balance-label">
+              {messages.transport.balanceOriginal}
+            </span>
+            <input
+              type="range"
+              className="transport-balance-slider"
+              min={0}
+              max={100}
+              step={1}
+              value={blendRatio}
+              aria-label={messages.transport.balanceAriaLabel}
+              onChange={(e) => onChangeBlendRatio(Number(e.target.value))}
+            />
+            <span className="transport-balance-label">
+              {messages.transport.balanceSheet}
+            </span>
+          </div>
+        )}
       </div>
     </footer>
   );

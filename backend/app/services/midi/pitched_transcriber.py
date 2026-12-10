@@ -38,6 +38,7 @@ def _load_mono_22k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[np.nda
 
     cmd = [
         ffmpeg_bin,
+        "-nostdin",
         "-v",
         "error",
         "-i",
@@ -50,7 +51,16 @@ def _load_mono_22k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[np.nda
         "f32le",
         "pipe:1",
     ]
-    proc = subprocess.run(cmd, capture_output=True, check=False)
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("ffmpeg decode timed out for pitched transcription") from exc
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"ffmpeg decode failed for pitched transcription: {err}")
@@ -348,12 +358,22 @@ def transcribe_pitched(
     stem_name: StemName,
     onnx_model_path: Path | None = None,
     ffmpeg_bin: str = "ffmpeg",
+    preloaded_audio: tuple[np.ndarray, int] | None = None,
 ) -> tuple[list[NoteEvent], MidiBackendType, str]:
     """Transcribe a pitched stem using Basic Pitch ONNX (CoreML/CPU) or DSP fallback."""
     pitch_min, pitch_max = _STEM_PITCH_BOUNDS[stem_name]
     y: np.ndarray | None = None
     try:
-        y, sr = _load_mono_22k(audio_path, ffmpeg_bin=ffmpeg_bin)
+        if preloaded_audio is not None:
+            raw_y, raw_sr = preloaded_audio
+            y = np.asarray(raw_y, dtype=np.float32)
+            if int(raw_sr) != _BP_SAMPLE_RATE and y.size > 0:
+                y = librosa.resample(
+                    y, orig_sr=int(raw_sr), target_sr=_BP_SAMPLE_RATE
+                ).astype(np.float32, copy=False)
+            sr = _BP_SAMPLE_RATE
+        else:
+            y, sr = _load_mono_22k(audio_path, ffmpeg_bin=ffmpeg_bin)
         if y.size == 0 or float(np.max(np.abs(y))) < 1e-4:
             return [], "dsp_fallback", "Silent stem; no notes extracted"
 

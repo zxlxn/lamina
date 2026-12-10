@@ -3,23 +3,24 @@ import { STEM_NAMES, type StemName, type TrackMixSetting } from "../types/api";
 export class StemMixerEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private originalGain: GainNode | null = null;
+  private originalBuffer: AudioBuffer | null = null;
   private buffers: Partial<Record<StemName, AudioBuffer>> = {};
   private gainNodes: Partial<Record<StemName, GainNode>> = {};
   private analyserNodes: Partial<Record<StemName, AnalyserNode>> = {};
   private timeBuffers: Partial<Record<StemName, Float32Array<ArrayBuffer>>> = {};
   private activeSources: AudioBufferSourceNode[] = [];
 
+  private mode: "idle" | "original" | "stems" = "idle";
   private durationSeconds = 0;
   private playing = false;
   private anchorAudioTime = 0;
   private anchorOffset = 0;
   private pausedOffset = 0;
 
-  private loopEnabled = false;
-  private loopStart: number | null = null;
-  private loopEnd: number | null = null;
-
   private latestMix: Record<StemName, TrackMixSetting> | null = null;
+  private masterVolume = 1.0;
+  private measuredRms = 0.18;
   private loadToken = 0;
 
   private ensureContext(): AudioContext {
@@ -30,8 +31,12 @@ export class StemMixerEngine {
           .webkitAudioContext;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 1.0;
+      this.masterGain.gain.value = this.masterVolume;
       this.masterGain.connect(this.ctx.destination);
+
+      this.originalGain = this.ctx.createGain();
+      this.originalGain.gain.value = 1.0;
+      this.originalGain.connect(this.masterGain);
 
       for (const stem of STEM_NAMES) {
         const gain = this.ctx.createGain();
@@ -49,21 +54,44 @@ export class StemMixerEngine {
     return this.ctx;
   }
 
-  public async loadStems(
-    stemUrls: Record<StemName, string>,
-    onProgress?: (loaded: number, total: number) => void,
-  ): Promise<number> {
+  public async loadOriginalAudio(url: string): Promise<number> {
     const token = ++this.loadToken;
     this.stopInternal(false);
     this.pausedOffset = 0;
     this.buffers = {};
+    this.originalBuffer = null;
+    this.mode = "idle";
     this.durationSeconds = 0;
 
     const ctx = this.ensureContext();
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Failed to fetch original audio: HTTP ${response.status}`);
+    }
+    const arrayBuf = await response.arrayBuffer();
+    const audioBuf = await ctx.decodeAudioData(arrayBuf);
+    if (token !== this.loadToken) {
+      return 0;
+    }
+
+    this.originalBuffer = audioBuf;
+    this.mode = "original";
+    this.durationSeconds = audioBuf.duration;
+    this.measuredRms = this.computeRmsFromBuffers([audioBuf]);
+    return this.durationSeconds;
+  }
+
+  public async upgradeToStems(
+    stemUrls: Record<StemName, string>,
+    onProgress?: (loaded: number, total: number) => void,
+  ): Promise<number> {
+    const token = this.loadToken;
+    const ctx = this.ensureContext();
+    const decoded: Partial<Record<StemName, AudioBuffer>> = {};
     let loadedCount = 0;
+    let maxDur = this.durationSeconds;
     onProgress?.(0, STEM_NAMES.length);
 
-    // Load in batches of 2 to keep main thread & network smooth
     for (let i = 0; i < STEM_NAMES.length; i += 2) {
       const batch = STEM_NAMES.slice(i, i + 2);
       await Promise.all(
@@ -77,9 +105,9 @@ export class StemMixerEngine {
           const arrayBuf = await response.arrayBuffer();
           const audioBuf = await ctx.decodeAudioData(arrayBuf);
           if (token !== this.loadToken) return;
-          this.buffers[stem] = audioBuf;
-          if (audioBuf.duration > this.durationSeconds) {
-            this.durationSeconds = audioBuf.duration;
+          decoded[stem] = audioBuf;
+          if (audioBuf.duration > maxDur) {
+            maxDur = audioBuf.duration;
           }
           loadedCount += 1;
           onProgress?.(loadedCount, STEM_NAMES.length);
@@ -90,14 +118,105 @@ export class StemMixerEngine {
       }
     }
 
+    const wasPlaying = this.playing;
+    const resumePos = this.getCurrentTime();
+
+    this.stopSourcesOnly();
+    this.buffers = decoded;
+    this.originalBuffer = null;
+    this.mode = "stems";
+    this.durationSeconds = maxDur;
+    const activeBufs = STEM_NAMES.map((s) => decoded[s]).filter(
+      (b): b is AudioBuffer => Boolean(b),
+    );
+    this.measuredRms = this.computeRmsFromBuffers(activeBufs);
     if (this.latestMix) {
       this.updateTrackMix(this.latestMix);
+    }
+
+    if (wasPlaying) {
+      await this.play(resumePos);
+    } else {
+      this.pausedOffset = Math.min(maxDur, resumePos);
     }
     return this.durationSeconds;
   }
 
+  public async loadStems(
+    stemUrls: Record<StemName, string>,
+    onProgress?: (loaded: number, total: number) => void,
+  ): Promise<number> {
+    this.loadToken += 1;
+    this.stopInternal(false);
+    this.pausedOffset = 0;
+    this.buffers = {};
+    this.originalBuffer = null;
+    this.mode = "idle";
+    this.durationSeconds = 0;
+    return this.upgradeToStems(stemUrls, onProgress);
+  }
+
+  public getMeasuredRms(): number {
+    return this.measuredRms;
+  }
+
+  private computeRmsFromBuffers(activeBuffers: AudioBuffer[]): number {
+    const usable = activeBuffers.filter((b) => b && b.length > 0);
+    if (usable.length === 0) return 0.18;
+
+    const minLength = Math.min(...usable.map((b) => b.length));
+    const windowSize = 1024;
+    if (minLength < windowSize) return 0.18;
+
+    const windows = 16;
+    const channelData = usable.map((b) => b.getChannelData(0));
+    let totalSq = 0;
+    let totalSamples = 0;
+
+    for (let w = 0; w < windows; w += 1) {
+      const start = Math.floor(((w + 0.5) / windows) * (minLength - windowSize));
+      for (let i = 0; i < windowSize; i += 4) {
+        let sum = 0;
+        for (let ch = 0; ch < channelData.length; ch += 1) {
+          sum += channelData[ch][start + i];
+        }
+        totalSq += sum * sum;
+        totalSamples += 1;
+      }
+    }
+
+    if (totalSamples === 0) return 0.18;
+    const rms = Math.sqrt(totalSq / totalSamples);
+    return Math.max(0.06, Math.min(0.45, rms));
+  }
+
   public isReady(): boolean {
-    return STEM_NAMES.every((stem) => Boolean(this.buffers[stem]));
+    if (this.mode === "original") {
+      return Boolean(this.originalBuffer);
+    }
+    if (this.mode === "stems") {
+      return STEM_NAMES.every((stem) => Boolean(this.buffers[stem]));
+    }
+    return false;
+  }
+
+  public hasSeparatedStems(): boolean {
+    return (
+      this.mode === "stems" &&
+      STEM_NAMES.every((stem) => Boolean(this.buffers[stem]))
+    );
+  }
+
+  public getOrCreateAudioContext(): AudioContext {
+    return this.ensureContext();
+  }
+
+  public setMasterVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1.5, volume));
+    this.masterVolume = clamped;
+    if (this.ctx && this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.02);
+    }
   }
 
   public getDuration(): number {
@@ -138,36 +257,33 @@ export class StemMixerEngine {
     if (this.durationSeconds > 0 && offset >= this.durationSeconds) {
       offset = 0;
     }
-    if (this.isLoopValid() && this.loopStart !== null && this.loopEnd !== null) {
-      if (offset < this.loopStart || offset >= this.loopEnd) {
-        offset = this.loopStart;
-      }
-    }
 
     this.stopSourcesOnly();
 
     const startAt = ctx.currentTime + 0.04;
-    const loopActive = this.isLoopValid();
     const sources: AudioBufferSourceNode[] = [];
 
-    for (const stem of STEM_NAMES) {
-      const buffer = this.buffers[stem];
-      const gainNode = this.gainNodes[stem];
-      if (!buffer || !gainNode) continue;
-
+    if (this.mode === "original" && this.originalBuffer && this.originalGain) {
       const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      if (loopActive && this.loopStart !== null && this.loopEnd !== null) {
-        src.loop = true;
-        src.loopStart = this.loopStart;
-        src.loopEnd = this.loopEnd;
-      }
-      src.connect(gainNode);
+      src.buffer = this.originalBuffer;
+      src.connect(this.originalGain);
       src.start(startAt, Math.max(0, offset));
       sources.push(src);
+    } else if (this.mode === "stems") {
+      for (const stem of STEM_NAMES) {
+        const buffer = this.buffers[stem];
+        const gainNode = this.gainNodes[stem];
+        if (!buffer || !gainNode) continue;
+
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(gainNode);
+        src.start(startAt, Math.max(0, offset));
+        sources.push(src);
+      }
     }
 
-    if (sources.length > 0 && !loopActive) {
+    if (sources.length > 0) {
       sources[0].onended = () => {
         if (!this.playing) return;
         const nowPos = this.getCurrentTime();
@@ -200,44 +316,19 @@ export class StemMixerEngine {
     }
   }
 
-  public async setLoop(
-    enabled: boolean,
-    startSec: number | null,
-    endSec: number | null,
-  ): Promise<void> {
-    this.loopEnabled = enabled;
-    this.loopStart = startSec;
-    this.loopEnd = endSec;
-    if (this.playing) {
-      const current = this.getCurrentTime();
-      await this.play(current);
-    }
-  }
-
   public getCurrentTime(): number {
     if (!this.playing || !this.ctx) {
       return this.pausedOffset;
     }
     const elapsed = Math.max(0, this.ctx.currentTime - this.anchorAudioTime);
     const rawPos = this.anchorOffset + elapsed;
-
-    if (
-      this.isLoopValid() &&
-      this.loopStart !== null &&
-      this.loopEnd !== null
-    ) {
-      const loopLen = this.loopEnd - this.loopStart;
-      if (rawPos >= this.loopStart && loopLen > 0) {
-        return this.loopStart + ((rawPos - this.loopStart) % loopLen);
-      }
-    }
     return Math.min(this.durationSeconds, rawPos);
   }
 
   public getTrackLevels(): Record<StemName, number> {
     const levels = {} as Record<StemName, number>;
     for (const stem of STEM_NAMES) {
-      if (!this.playing) {
+      if (!this.playing || this.mode !== "stems") {
         levels[stem] = 0;
         continue;
       }
@@ -262,15 +353,8 @@ export class StemMixerEngine {
     this.loadToken += 1;
     this.stopInternal(true);
     this.buffers = {};
-  }
-
-  private isLoopValid(): boolean {
-    return (
-      this.loopEnabled &&
-      this.loopStart !== null &&
-      this.loopEnd !== null &&
-      this.loopEnd > this.loopStart + 0.05
-    );
+    this.originalBuffer = null;
+    this.mode = "idle";
   }
 
   private stopSourcesOnly(): void {
@@ -297,6 +381,7 @@ export class StemMixerEngine {
       void this.ctx.close();
       this.ctx = null;
       this.masterGain = null;
+      this.originalGain = null;
       this.gainNodes = {};
       this.analyserNodes = {};
       this.timeBuffers = {};

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services.midi.cleaner import clean_notes
+from app.services.midi.cleaner import clean_notes, default_key_snap_for_track
 from app.services.midi.types import NoteEvent
 
 
@@ -117,3 +117,52 @@ def test_key_scale_snap_and_drum_bypass() -> None:
     )
     assert [n.pitch for n in drum_cleaned] == [36, 42]
     assert drum_stats.snapped_key_notes == 0
+
+
+def test_default_key_snap_false_for_guitar_and_bass_true_for_vocals_piano() -> None:
+    for tr in ("guitar", "guitar_lead", "guitar_rhythm", "bass", "drums"):
+        assert default_key_snap_for_track(tr) is False
+    for tr in ("vocals", "piano", "other"):
+        assert default_key_snap_for_track(tr) is True
+
+    # Chromatic C#4 (61) in A minor: untouched when key_snap=None on guitar_lead, snapped on vocals
+    chromatic = [NoteEvent(pitch=61, start=0.0, end=0.4, velocity=85)]
+
+    g_notes, g_stats = clean_notes(
+        chromatic,
+        bpm=120.0,
+        key_tonic="A",
+        key_mode="minor",
+        ghost_note_cut=False,
+        quantize="off",
+        key_snap=None,
+        track_name="guitar_lead",
+    )
+    assert g_notes[0].pitch == 61
+    assert g_stats.snapped_key_notes == 0
+
+    g_forced, g_forced_stats = clean_notes(
+        chromatic,
+        bpm=120.0,
+        key_tonic="A",
+        key_mode="minor",
+        ghost_note_cut=False,
+        quantize="off",
+        key_snap=True,
+        track_name="guitar_lead",
+    )
+    assert g_forced[0].pitch in {60, 62}
+    assert g_forced_stats.snapped_key_notes == 1
+
+    v_notes, v_stats = clean_notes(
+        chromatic,
+        bpm=120.0,
+        key_tonic="A",
+        key_mode="minor",
+        ghost_note_cut=False,
+        quantize="off",
+        key_snap=None,
+        track_name="vocals",
+    )
+    assert v_notes[0].pitch in {60, 62}
+    assert v_stats.snapped_key_notes == 1

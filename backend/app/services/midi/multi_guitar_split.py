@@ -23,6 +23,7 @@ def _load_stereo_audio(
 
     cmd = [
         ffmpeg_bin,
+        "-nostdin",
         "-v",
         "error",
         "-i",
@@ -35,7 +36,16 @@ def _load_stereo_audio(
         "f32le",
         "pipe:1",
     ]
-    proc = subprocess.run(cmd, capture_output=True, check=False)
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("ffmpeg stereo decode timed out for LCR analysis") from exc
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"ffmpeg stereo decode failed for LCR analysis: {err}")
@@ -44,12 +54,12 @@ def _load_stereo_audio(
     return interleaved[: frames * 2].reshape(frames, 2).copy(), 44100
 
 
-def analyze_stereo_lcr(
+def analyze_note_band_stereo_pan(
     audio_path: Path,
     notes: list[NoteEvent],
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[list[NoteEvent], dict[str, float]]:
-    """Analyze Left/Center/Right energy in guitar.wav and attach pan_score per note."""
+    """Compute per-note stereo L/R energy at each note's fundamental frequency band."""
     stereo: np.ndarray | None = None
     try:
         stereo, sr = _load_stereo_audio(audio_path, ffmpeg_bin=ffmpeg_bin)
@@ -59,7 +69,6 @@ def analyze_stereo_lcr(
         left = stereo[:, 0]
         right = stereo[:, 1]
         mid = 0.5 * (left + right)
-        side = 0.5 * (left - right)
 
         l_only = float(np.sqrt(np.mean(np.maximum(0.0, left**2 - 0.5 * mid**2))))
         c_energy = float(np.sqrt(np.mean(mid**2)))
@@ -72,23 +81,36 @@ def analyze_stereo_lcr(
         }
 
         enriched: list[NoteEvent] = []
-        eps = 1e-8
+        eps = 1e-10
         for note in notes:
             s_idx = max(0, int(note.start * sr))
-            e_idx = min(stereo.shape[0], max(s_idx + 1, int(note.end * sr)))
+            e_idx = min(stereo.shape[0], max(s_idx + 128, int(note.end * sr)))
             l_seg = left[s_idx:e_idx]
             r_seg = right[s_idx:e_idx]
-            m_seg = mid[s_idx:e_idx]
-            s_seg = side[s_idx:e_idx]
 
-            l_rms = float(np.sqrt(np.mean(l_seg**2)))
-            r_rms = float(np.sqrt(np.mean(r_seg**2)))
-            m_rms = float(np.sqrt(np.mean(m_seg**2)))
-            s_rms = float(np.sqrt(np.mean(s_seg**2)))
+            n_fft = 1
+            seg_len = max(256, len(l_seg))
+            while n_fft < seg_len:
+                n_fft <<= 1
+            n_fft = max(4096, min(32768, n_fft))
 
-            pan = (r_rms - l_rms) / (l_rms + r_rms + eps)
-            # Center focus factor keeps pan_score cleanly in [-1, 1]
-            _center_focus = m_rms / (m_rms + s_rms + eps)
+            win = np.hanning(len(l_seg)) if len(l_seg) > 1 else np.ones(1, dtype=np.float32)
+            l_spec = np.abs(np.fft.rfft(l_seg * win, n=n_fft)) ** 2
+            r_spec = np.abs(np.fft.rfft(r_seg * win, n=n_fft)) ** 2
+            freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
+
+            f0 = 440.0 * (2.0 ** ((note.pitch - 69) / 12.0))
+            f0_mask = (freqs >= 0.85 * f0) & (freqs <= 1.18 * f0)
+            h2_mask = (freqs >= 1.75 * f0) & (freqs <= 2.25 * f0)
+
+            e_l = float(np.sum(l_spec[f0_mask])) + 0.25 * float(np.sum(l_spec[h2_mask]))
+            e_r = float(np.sum(r_spec[f0_mask])) + 0.25 * float(np.sum(r_spec[h2_mask]))
+
+            if e_l + e_r <= 1e-9:
+                e_l = float(np.mean(l_seg**2))
+                e_r = float(np.mean(r_seg**2))
+
+            pan = (e_r - e_l) / (e_l + e_r + eps)
             enriched.append(
                 NoteEvent(
                     pitch=note.pitch,
@@ -104,7 +126,20 @@ def analyze_stereo_lcr(
         gc.collect()
 
 
-def _cluster_simultaneous(notes: list[NoteEvent]) -> list[list[NoteEvent]]:
+def analyze_stereo_lcr(
+    audio_path: Path,
+    notes: list[NoteEvent],
+    ffmpeg_bin: str = "ffmpeg",
+) -> tuple[list[NoteEvent], dict[str, float]]:
+    """Backward-compatible alias for per-note fundamental-band stereo L/C/R analysis."""
+    return analyze_note_band_stereo_pan(audio_path, notes, ffmpeg_bin=ffmpeg_bin)
+
+
+def _cluster_simultaneous(
+    notes: list[NoteEvent],
+    onset_window_s: float = 0.050,
+    overlap_tol_s: float = 0.025,
+) -> list[list[NoteEvent]]:
     if not notes:
         return []
     ordered = sorted(notes, key=lambda n: (n.start, n.pitch))
@@ -114,7 +149,7 @@ def _cluster_simultaneous(notes: list[NoteEvent]) -> list[list[NoteEvent]]:
 
     for note in ordered[1:]:
         overlap = min(cluster_max_end, note.end) - note.start
-        if abs(note.start - cluster_start) <= 0.035 or overlap > 0.025:
+        if abs(note.start - cluster_start) <= onset_window_s or overlap > overlap_tol_s:
             clusters[-1].append(note)
             cluster_max_end = max(cluster_max_end, note.end)
         else:
@@ -130,8 +165,7 @@ def _trim_monophonic_overlaps(notes: list[NoteEvent]) -> list[NoteEvent]:
     for note in ordered:
         if trimmed:
             prev = trimmed[-1]
-            if prev.start == note.start:
-                # Keep higher skyline voice at identical onset
+            if abs(prev.start - note.start) <= 1e-4:
                 continue
             if prev.end > note.start:
                 prev.end = max(prev.start + 0.03, note.start)
@@ -147,39 +181,127 @@ def _trim_monophonic_overlaps(notes: list[NoteEvent]) -> list[NoteEvent]:
     return trimmed
 
 
+def _chord_density(notes: list[NoteEvent]) -> float:
+    if not notes:
+        return 0.0
+    clusters = _cluster_simultaneous(notes, onset_window_s=0.050)
+    multi = sum(1 for c in clusters if len(c) >= 2)
+    return multi / max(1, len(clusters))
+
+
+def _enforce_fretboard_playability(
+    lead_notes: list[NoteEvent],
+    rhythm_notes: list[NoteEvent],
+) -> tuple[list[NoteEvent], list[NoteEvent], int]:
+    """Priority 3: ensure <=6 simultaneous strings & no >5-fret stretch collision."""
+    collisions = 0
+    cleaned_rhythm: list[NoteEvent] = []
+    extra_lead: list[NoteEvent] = list(lead_notes)
+
+    for cluster in _cluster_simultaneous(rhythm_notes, onset_window_s=0.050):
+        by_pitch = sorted(cluster, key=lambda n: n.pitch)
+        if len(by_pitch) <= 1:
+            cleaned_rhythm.extend(by_pitch)
+            continue
+
+        split_idx: int | None = None
+        for idx in range(len(by_pitch) - 1, 0, -1):
+            gap = by_pitch[idx].pitch - by_pitch[idx - 1].pitch
+            # Adjacent string spacing is 4-5 semitones, so >9 semitones (~>5 frets reach)
+            # between adjacent cluster notes cannot be fretted on one guitar.
+            if gap > 9:
+                split_idx = idx
+                break
+
+        if split_idx is not None:
+            collisions += 1
+            cleaned_rhythm.extend(by_pitch[:split_idx][:6])
+            extra_lead.extend(by_pitch[split_idx:])
+        elif len(by_pitch) > 6:
+            collisions += 1
+            cleaned_rhythm.extend(by_pitch[:6])
+            extra_lead.extend(by_pitch[6:])
+        else:
+            cleaned_rhythm.extend(by_pitch)
+
+    final_lead = _trim_monophonic_overlaps(extra_lead)
+    final_rhythm = sorted(cleaned_rhythm, key=lambda n: (n.start, n.pitch))
+    return final_lead, final_rhythm, collisions
+
+
 def split_guitar_notes(
     notes: list[NoteEvent],
     audio_path: Path | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[list[NoteEvent], list[NoteEvent], dict[str, Any]]:
-    """Split guitar notes into Lead (Skyline) & Rhythm via L/C/R panning + 5-fret/6-string rules."""
+    """3-priority Guitar 1 (Lead) & Guitar 2 (Rhythm) splitter:
+    1. Per-note fundamental-band stereo L/R panning clusters
+    2. Center overlap: 50ms simultaneous chords/low rhythm vs high monophonic melody
+    3. Fretboard collision resolution (>5 frets or >6 simultaneous voices)
+    """
     lcr_summary = {"left": 0.0, "center": 1.0, "right": 0.0}
     working = list(notes)
     if audio_path is not None and audio_path.exists() and working:
-        working, lcr_summary = analyze_stereo_lcr(
+        working, lcr_summary = analyze_note_band_stereo_pan(
             audio_path, working, ffmpeg_bin=ffmpeg_bin
         )
 
     if not working:
-        return [], [], {"collision_clusters": 0, "lcr_energy": lcr_summary}
+        return [], [], {
+            "collision_clusters": 0,
+            "lcr_energy": lcr_summary,
+            "split_strategy": "empty",
+            "lead_side": None,
+        }
 
-    clusters = _cluster_simultaneous(working)
+    pan_thresh = 0.22
+    left_notes = [n for n in working if n.pan_score <= -pan_thresh]
+    right_notes = [n for n in working if n.pan_score >= pan_thresh]
+    center_notes = [n for n in working if abs(n.pan_score) < pan_thresh]
+
     lead_notes: list[NoteEvent] = []
     rhythm_notes: list[NoteEvent] = []
     collision_clusters = 0
+    split_strategy = "center_chord_vs_lead"
+    lead_side: str | None = None
 
-    lead_register = 72.0  # C5 baseline
-    rhythm_register = 52.0  # E3 baseline
+    # Priority 1: Distinct Left and Right stereo clusters
+    if left_notes and right_notes:
+        split_strategy = "stereo_pan_primary"
+        left_mean_pitch = sum(n.pitch for n in left_notes) / len(left_notes)
+        right_mean_pitch = sum(n.pitch for n in right_notes) / len(right_notes)
+        left_score = left_mean_pitch - 8.0 * _chord_density(left_notes)
+        right_score = right_mean_pitch - 8.0 * _chord_density(right_notes)
 
-    for cluster in clusters:
+        if right_score >= left_score:
+            lead_side = "right"
+            lead_notes.extend(right_notes)
+            rhythm_notes.extend(left_notes)
+        else:
+            lead_side = "left"
+            lead_notes.extend(left_notes)
+            rhythm_notes.extend(right_notes)
+        remaining_for_center = center_notes
+    else:
+        remaining_for_center = working
+
+    # Priority 2: Center overlap / mono separation (50ms chord vs monophonic skyline lead)
+    lead_register = (
+        sum(n.pitch for n in lead_notes) / len(lead_notes) if lead_notes else 72.0
+    )
+    rhythm_register = (
+        sum(n.pitch for n in rhythm_notes) / len(rhythm_notes)
+        if rhythm_notes
+        else 52.0
+    )
+
+    for cluster in _cluster_simultaneous(remaining_for_center, onset_window_s=0.050):
         by_pitch = sorted(cluster, key=lambda n: n.pitch)
         if len(by_pitch) == 1:
             single = by_pitch[0]
             dist_lead = abs(single.pitch - lead_register)
             dist_rhythm = abs(single.pitch - rhythm_register)
-            # Center-focused panning lightly favors lead when register is ambiguous
-            center_bias = (1.0 - abs(single.pan_score)) * 2.0
-            if dist_lead - center_bias < dist_rhythm and single.pitch >= 62:
+            if single.pitch >= 62 and dist_lead <= dist_rhythm + 2.0:
                 lead_notes.append(single)
                 lead_register = 0.7 * lead_register + 0.3 * single.pitch
             else:
@@ -187,49 +309,51 @@ def split_guitar_notes(
                 rhythm_register = 0.7 * rhythm_register + 0.3 * single.pitch
             continue
 
-        # Check adjacent fret gaps >= 5 semitones and >6 simultaneous notes
+        # Check 5-fret (>=5 semitones) jump or >6 simultaneous notes
         split_idx: int | None = None
         for idx in range(len(by_pitch) - 1, 0, -1):
-            gap = by_pitch[idx].pitch - by_pitch[idx - 1].pitch
-            if gap >= 5:
+            if by_pitch[idx].pitch - by_pitch[idx - 1].pitch >= 5:
                 split_idx = idx
                 break
 
         exceeds_six = len(by_pitch) > 6
-        if split_idx is not None or exceeds_six:
+        if split_idx is not None:
             collision_clusters += 1
-            if split_idx is not None:
-                lower = by_pitch[:split_idx]
-                upper = by_pitch[split_idx:]
-                lead_segment = _trim_monophonic_overlaps(upper)
-                lead_notes.extend(lead_segment)
-                if lead_segment:
-                    avg_l = sum(n.pitch for n in lead_segment) / len(lead_segment)
-                    lead_register = 0.7 * lead_register + 0.3 * avg_l
-
-                rhythm_pool = lower[:6]
-                rhythm_notes.extend(rhythm_pool)
-                if rhythm_pool:
-                    avg_r = sum(n.pitch for n in rhythm_pool) / len(rhythm_pool)
-                    rhythm_register = 0.7 * rhythm_register + 0.3 * avg_r
-            else:
-                # >6 simultaneous notes without 5-fret gap: highest note -> Lead, lower 6 -> Rhythm
-                lead_pick = by_pitch[-1]
-                rhythm_pool = by_pitch[:-1][:6]
-                lead_notes.append(lead_pick)
-                rhythm_notes.extend(rhythm_pool)
-                lead_register = 0.7 * lead_register + 0.3 * lead_pick.pitch
-                avg_r = sum(n.pitch for n in rhythm_pool) / len(rhythm_pool)
-                rhythm_register = 0.7 * rhythm_register + 0.3 * avg_r
+            lower = by_pitch[:split_idx]
+            upper = by_pitch[split_idx:]
+            lead_seg = _trim_monophonic_overlaps(upper)
+            lead_notes.extend(lead_seg)
+            if lead_seg:
+                lead_register = 0.7 * lead_register + 0.3 * (
+                    sum(n.pitch for n in lead_seg) / len(lead_seg)
+                )
+            rhythm_notes.extend(lower[:6])
+            if lower:
+                rhythm_register = 0.7 * rhythm_register + 0.3 * (
+                    sum(n.pitch for n in lower[:6]) / len(lower[:6])
+                )
+        elif exceeds_six:
+            collision_clusters += 1
+            lead_pick = by_pitch[-1]
+            rhythm_pool = by_pitch[:-1][:6]
+            lead_notes.append(lead_pick)
+            rhythm_notes.extend(rhythm_pool)
         else:
-            # Playable chord (<=6 notes, compact fret spacing) -> Rhythm
+            # Simultaneous chord within 50ms (<=6 notes, compact spacing) -> Rhythm
             rhythm_notes.extend(by_pitch)
-            avg_r = sum(n.pitch for n in by_pitch) / len(by_pitch)
-            rhythm_register = 0.7 * rhythm_register + 0.3 * avg_r
+            rhythm_register = 0.7 * rhythm_register + 0.3 * (
+                sum(n.pitch for n in by_pitch) / len(by_pitch)
+            )
 
-    lead_notes = _trim_monophonic_overlaps(lead_notes)
-    rhythm_notes = sorted(rhythm_notes, key=lambda n: (n.start, n.pitch))
-    return lead_notes, rhythm_notes, {
+    # Priority 3: Post-pass fretboard playability enforcement
+    final_lead, final_rhythm, post_collisions = _enforce_fretboard_playability(
+        lead_notes, rhythm_notes
+    )
+    collision_clusters += post_collisions
+
+    return final_lead, final_rhythm, {
         "collision_clusters": collision_clusters,
         "lcr_energy": lcr_summary,
+        "split_strategy": split_strategy,
+        "lead_side": lead_side,
     }

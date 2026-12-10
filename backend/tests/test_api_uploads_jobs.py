@@ -13,7 +13,7 @@ from app.main import create_app
 def test_health_endpoint(client: TestClient) -> None:
     resp = client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "service": "lamina", "milestone": "M3"}
+    assert resp.json() == {"status": "ok", "service": "lamina", "milestone": "M4"}
 
 
 def test_upload_wav_and_cache_dedup(client: TestClient, sample_wav_path: Path) -> None:

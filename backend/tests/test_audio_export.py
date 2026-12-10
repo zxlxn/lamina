@@ -156,3 +156,21 @@ def test_export_custom_mix_mp3_wav_and_all_muted_error(
         json={"engine": "htdemucs_6s", "format": "mp3", "tracks": all_muted},
     )
     assert resp_err.status_code == 400
+
+
+def test_stream_original_audio_endpoint(
+    client: TestClient,
+    sample_wav_path: Path,
+) -> None:
+    with sample_wav_path.open("rb") as f:
+        up = client.post("/api/uploads", files={"file": ("track.wav", f, "audio/wav")})
+    assert up.status_code == 200
+    sha256 = up.json()["sha256"]
+
+    orig = client.get(f"/api/audio/{sha256}/original")
+    assert orig.status_code == 200
+    assert orig.headers["content-type"].startswith("audio/wav")
+    assert len(orig.content) > 44
+
+    missing = client.get("/api/audio/" + "0" * 64 + "/original")
+    assert missing.status_code == 404

@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Callable
 
 import torch
 
 from app.schemas import STEM_NAMES, SeparationEngineId, StemName
+
+UnitProgressCallback = Callable[[float, str, int, int, float], None]
 from app.services.separation.base import (
     ProgressCallback,
     SeparationEngine,
@@ -46,6 +49,7 @@ class Htdemucs6sEngine(SeparationEngine):
         output_dir: Path,
         on_progress: ProgressCallback | None = None,
         ffmpeg_bin: str = "ffmpeg",
+        on_unit_progress: UnitProgressCallback | None = None,
     ) -> dict[StemName, Path]:
         os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
         from demucs.apply import apply_model
@@ -69,11 +73,42 @@ class Htdemucs6sEngine(SeparationEngine):
         del stereo_np
 
         if on_progress:
-            on_progress(45.0, "separating_stems")
+            on_progress(35.0, "separating_stems")
 
-        sources = None
+        total_samples = int(mix.shape[-1])
+        stride_samples = max(1, int((1.0 - self.overlap) * int(target_sr * self.segment)))
+        max_shift = int(0.5 * target_sr) if self.shifts > 0 else 0
+        padded_len = total_samples + max_shift
+        n_seg_offsets = max(1, len(range(0, padded_len, stride_samples)))
+        n_submodels = len(getattr(model, "models", [model]))
+        expected_segments = max(1, n_submodels * max(1, self.shifts) * n_seg_offsets)
+        done_segments = 0
+
+        if on_unit_progress:
+            on_unit_progress(35.0, "separating_stems", 0, expected_segments, 4.0)
+
+        def _on_segment(info: dict) -> None:
+            nonlocal done_segments
+            if info.get("state") != "end":
+                return
+            done_segments += 1
+            if (
+                done_segments % 4 == 0
+                and hasattr(torch, "mps")
+                and torch.backends.mps.is_available()
+            ):
+                torch.mps.empty_cache()
+            ratio = min(1.0, done_segments / expected_segments)
+            pct = round(35.0 + ratio * 47.0, 1)
+            if on_progress:
+                on_progress(pct, "separating_stems")
+            if on_unit_progress:
+                on_unit_progress(pct, "separating_stems", done_segments, expected_segments, 4.0)
+
+        model_sources = list(getattr(model, "sources", STEM_NAMES))
+
         try:
-            with torch.no_grad():
+            with torch.inference_mode():
                 sources = apply_model(
                     model,
                     mix,
@@ -83,21 +118,20 @@ class Htdemucs6sEngine(SeparationEngine):
                     overlap=self.overlap,
                     segment=self.segment,
                     progress=False,
+                    callback=_on_segment,
                 )
+            stems_tensor = sources[0].detach().cpu()
+            del sources
         finally:
-            del mix
+            del mix, model
             cleanup_memory()
 
         if on_progress:
-            on_progress(82.0, "writing_stems")
-
-        model_sources = list(getattr(model, "sources", STEM_NAMES))
-        stems_tensor = sources[0].detach().cpu()
-        del sources, model
-        cleanup_memory()
+            on_progress(83.0, "writing_stems")
 
         output_paths: dict[StemName, Path] = {}
         try:
+            saved_idx = 0
             for idx, source_name in enumerate(model_sources):
                 if source_name not in STEM_NAMES:
                     continue
@@ -106,6 +140,9 @@ class Htdemucs6sEngine(SeparationEngine):
                 stem_np = stems_tensor[idx].numpy()
                 write_stem_wav_atomic(stem_path, stem_np, samplerate=target_sr)
                 output_paths[stem_name] = stem_path
+                saved_idx += 1
+                if on_progress:
+                    on_progress(83.0 + (saved_idx / len(STEM_NAMES)) * 8.0, "writing_stems")
         finally:
             del stems_tensor
             cleanup_memory()

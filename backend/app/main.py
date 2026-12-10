@@ -6,7 +6,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.audio import router as audio_router
+from app.api.catalog import router as catalog_router
 from app.api.jobs import router as jobs_router
+from app.api.library import router as library_router
 from app.api.midi import router as midi_router
 from app.api.uploads import router as uploads_router
 from app.config import Settings
@@ -58,12 +60,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:
-        return HealthResponse(status="ok", service="lamina", milestone="M3")
+        return HealthResponse(status="ok", service="lamina", milestone="M4")
 
     app.include_router(uploads_router)
     app.include_router(jobs_router)
     app.include_router(audio_router)
     app.include_router(midi_router)
+    app.include_router(catalog_router)
+    app.include_router(library_router)
     return app
 
 

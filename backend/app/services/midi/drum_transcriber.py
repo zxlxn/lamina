@@ -27,6 +27,7 @@ def _load_mono_44k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[np.nda
 
     cmd = [
         ffmpeg_bin,
+        "-nostdin",
         "-v",
         "error",
         "-i",
@@ -39,7 +40,16 @@ def _load_mono_44k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[np.nda
         "f32le",
         "pipe:1",
     ]
-    proc = subprocess.run(cmd, capture_output=True, check=False)
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("ffmpeg drum decode timed out") from exc
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"ffmpeg drum decode failed: {err}")

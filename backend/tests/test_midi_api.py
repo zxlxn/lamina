@@ -139,11 +139,11 @@ def test_midi_job_cache_notes_json_and_daw_zip_pack(
     sha256 = _seed_separated_track(tmp_settings, tmp_path)
 
     opts = {
-        "engine": "htdemucs_6s",
+        "midi_engine": "basic_pitch",
+        "separation_engine": "htdemucs_6s",
         "ghost_note_cut": True,
         "ghost_note_min_ms": 50.0,
         "quantize": "1/16",
-        "key_snap": True,
         "multi_guitar_split": True,
     }
     create_resp = client.post(
@@ -160,6 +160,9 @@ def test_midi_job_cache_notes_json_and_daw_zip_pack(
 
     res = done["result"]
     assert res["backend"] == "dsp_fallback"
+    assert res["midi_engine"] == "basic_pitch"
+    assert res["options"]["guitar_de_distortion"] is True
+    assert res["options"]["key_snap_guitar_bass"] is False
     assert res["bpm"] == 120.0
     assert res["key_label"] == "A minor"
     options_hash = res["options_hash"]
@@ -246,3 +249,14 @@ def test_midi_job_cache_notes_json_and_daw_zip_pack(
             assert f"stems/0{idx}_{stem}.wav" in names
         assert any(n.endswith("_all_multitrack.mid") for n in names)
         assert "README_DAW.txt" in names
+
+
+def test_midi_engines_endpoint_and_engine_alias(client: TestClient) -> None:
+    resp = client.get("/api/midi/engines")
+    assert resp.status_code == 200
+    engines = resp.json()
+    by_id = {e["id"]: e for e in engines}
+    assert "dettato" in by_id
+    assert "basic_pitch" in by_id
+    assert by_id["dettato"]["available"] is True
+    assert by_id["basic_pitch"]["available"] is True

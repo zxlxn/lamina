@@ -60,6 +60,7 @@ def ensure_stem_mp3(
     tmp_mp3 = target_mp3.with_name(f".{target_mp3.stem}.{uuid.uuid4().hex}.tmp.mp3")
     cmd = [
         ffmpeg_bin,
+        "-nostdin",
         "-y",
         "-v",
         "error",
@@ -73,7 +74,19 @@ def ensure_stem_mp3(
         "44100",
         str(tmp_mp3),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        if tmp_mp3.exists():
+            tmp_mp3.unlink()
+        raise RuntimeError("ffmpeg stem export timed out") from exc
     if proc.returncode != 0:
         if tmp_mp3.exists():
             tmp_mp3.unlink()
@@ -100,7 +113,7 @@ def render_custom_mix(
     exports_dir.mkdir(parents=True, exist_ok=True)
     out_path = exports_dir / f"mix_{uuid.uuid4().hex}.{output_format}"
 
-    cmd: list[str] = [ffmpeg_bin, "-y", "-v", "error"]
+    cmd: list[str] = [ffmpeg_bin, "-nostdin", "-y", "-v", "error"]
     filter_parts: list[str] = []
     mixed_labels: list[str] = []
 
@@ -129,7 +142,19 @@ def render_custom_mix(
         cmd.extend(["-codec:a", "pcm_s16le", "-ar", "44100"])
     cmd.append(str(out_path))
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        if out_path.exists():
+            out_path.unlink()
+        raise RuntimeError("ffmpeg custom mix export timed out") from exc
     if proc.returncode != 0:
         if out_path.exists():
             out_path.unlink()

@@ -1,5 +1,13 @@
 import { useEffect, useRef, type MouseEvent } from "react";
-import { Download, MicOff, Guitar, RotateCcw } from "lucide-react";
+import {
+  Download,
+  Guitar,
+  Headphones,
+  MicOff,
+  RefreshCw,
+  RotateCcw,
+  VolumeX,
+} from "lucide-react";
 import { getStemDownloadUrl } from "../api/client";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
@@ -62,6 +70,10 @@ interface StemMixerProps {
   sha256: string | null;
   engine: SeparationEngineId;
   separation: SeparationResult | null;
+  separationProgress?: number;
+  separationEtaText?: string | null;
+  separationError?: string | null;
+  onRetrySeparation?: () => void;
   mixerReady: boolean;
   stemsLoading: boolean;
   stemsLoadProgress: { loaded: number; total: number };
@@ -69,9 +81,6 @@ interface StemMixerProps {
   exportingFormat: AudioExportFormat | null;
   tracks: Record<StemName, TrackMixSetting>;
   durationSeconds: number;
-  loopEnabled: boolean;
-  loopStart: number | null;
-  loopEnd: number | null;
   mixerEngine: StemMixerEngine;
   onUpdateTrack: (stem: StemName, patch: Partial<TrackMixSetting>) => void;
   onApplyPreset: (preset: "reset" | "no_vocal" | "no_guitar") => void;
@@ -85,7 +94,6 @@ function drawWaveform(
   barColor: string,
   playedColor: string,
   playRatio: number,
-  loopRange: [number, number] | null,
   dimmed: boolean,
 ): void {
   const rect = canvas.getBoundingClientRect();
@@ -106,12 +114,6 @@ function drawWaveform(
   const w = rect.width;
   const h = rect.height;
   ctx.clearRect(0, 0, w, h);
-
-  if (loopRange) {
-    const [aRatio, bRatio] = loopRange;
-    ctx.fillStyle = "rgba(94, 234, 212, 0.16)";
-    ctx.fillRect(aRatio * w, 0, Math.max(1, (bRatio - aRatio) * w), h);
-  }
 
   const samples = peaks && peaks.length > 0 ? peaks : new Array(60).fill(0.15);
   const step = w / samples.length;
@@ -140,6 +142,10 @@ export function StemMixer({
   sha256,
   engine,
   separation,
+  separationProgress = 0,
+  separationEtaText = null,
+  separationError = null,
+  onRetrySeparation,
   mixerReady,
   stemsLoading,
   stemsLoadProgress,
@@ -147,9 +153,6 @@ export function StemMixer({
   exportingFormat,
   tracks,
   durationSeconds,
-  loopEnabled,
-  loopStart,
-  loopEnd,
   mixerEngine,
   onUpdateTrack,
   onApplyPreset,
@@ -172,18 +175,6 @@ export function StemMixer({
           ? Math.max(0, Math.min(1, current / durationSeconds))
           : 0;
 
-      const loopRange: [number, number] | null =
-        loopEnabled &&
-        loopStart !== null &&
-        loopEnd !== null &&
-        loopEnd > loopStart &&
-        durationSeconds > 0
-          ? [
-              Math.max(0, loopStart / durationSeconds),
-              Math.min(1, loopEnd / durationSeconds),
-            ]
-          : null;
-
       const levels = mixerEngine.getTrackLevels();
 
       for (const spec of STEM_STYLES) {
@@ -201,7 +192,6 @@ export function StemMixer({
             spec.barHex,
             spec.playedHex,
             playRatio,
-            loopRange,
             isDimmed,
           );
         }
@@ -218,16 +208,7 @@ export function StemMixer({
 
     rafId = window.requestAnimationFrame(renderFrame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [
-    anySolo,
-    durationSeconds,
-    loopEnabled,
-    loopStart,
-    loopEnd,
-    mixerEngine,
-    separation,
-    tracks,
-  ]);
+  }, [anySolo, durationSeconds, mixerEngine, separation, tracks]);
 
   const handleWaveformClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!mixerReady || durationSeconds <= 0) return;
@@ -257,11 +238,49 @@ export function StemMixer({
               })
             : hasSeparation
               ? messages.mixer.readyHint
-              : sha256
-                ? messages.mixer.stagedHint
-                : messages.mixer.emptyHint}
+              : messages.workspace.originalPreviewHint}
         </span>
       </div>
+
+      {!hasSeparation && sha256 && (
+        separationError ? (
+          <div className="alert-error" role="alert" style={{ marginBottom: "12px" }}>
+            <strong>{separationError}</strong>
+            {onRetrySeparation && (
+              <div style={{ marginTop: "6px" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={onRetrySeparation}
+                >
+                  <RefreshCw size={13} strokeWidth={1.5} />
+                  {messages.upload.retrySeparation}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="zero-wait-banner" role="status" aria-live="polite">
+            <div className="zero-wait-banner-head">
+              <span className="zero-wait-banner-title">
+                {messages.workspace.separatingBanner}
+              </span>
+              <span className="zero-wait-banner-meta mono-num">
+                {separationEtaText ? `${separationEtaText} · ` : ""}
+                {Math.round(separationProgress)}%
+              </span>
+            </div>
+            <div className="progress-track">
+              <div
+                className="progress-fill"
+                style={{
+                  width: `${Math.max(4, Math.min(100, separationProgress))}%`,
+                }}
+              />
+            </div>
+          </div>
+        )
+      )}
 
       {hasSeparation && (
         <div className="mixer-toolbar">
@@ -271,7 +290,7 @@ export function StemMixer({
               className="btn"
               onClick={() => onApplyPreset("reset")}
             >
-              <RotateCcw size={13} />
+              <RotateCcw size={13} strokeWidth={1.5} />
               {messages.mixer.presetReset}
             </button>
             <button
@@ -279,7 +298,7 @@ export function StemMixer({
               className={`btn ${tracks.vocals.muted && !tracks.guitar.muted ? "btn--active" : ""}`}
               onClick={() => onApplyPreset("no_vocal")}
             >
-              <MicOff size={13} />
+              <MicOff size={13} strokeWidth={1.5} />
               {messages.mixer.presetNoVocal}
             </button>
             <button
@@ -287,7 +306,7 @@ export function StemMixer({
               className={`btn ${tracks.guitar.muted && !tracks.vocals.muted ? "btn--active" : ""}`}
               onClick={() => onApplyPreset("no_guitar")}
             >
-              <Guitar size={13} />
+              <Guitar size={13} strokeWidth={1.5} />
               {messages.mixer.presetNoGuitar}
             </button>
           </div>
@@ -299,7 +318,7 @@ export function StemMixer({
               disabled={exportingFormat !== null || activeCount === 0}
               onClick={() => onExportMix("mp3")}
             >
-              <Download size={13} />
+              <Download size={13} strokeWidth={1.5} />
               {exportingFormat === "mp3"
                 ? messages.mixer.exportingMr
                 : messages.mixer.exportMrMp3}
@@ -310,7 +329,7 @@ export function StemMixer({
               disabled={exportingFormat !== null || activeCount === 0}
               onClick={() => onExportMix("wav")}
             >
-              <Download size={13} />
+              <Download size={13} strokeWidth={1.5} />
               {exportingFormat === "wav"
                 ? messages.mixer.exportingMr
                 : messages.mixer.exportMrWav}
@@ -329,8 +348,15 @@ export function StemMixer({
         {STEM_STYLES.map((spec) => {
           const setting = tracks[spec.id];
           const volumePct = Math.round(setting.volume * 100);
+          const isDimmed =
+            setting.muted ||
+            setting.volume === 0 ||
+            (anySolo && !setting.solo);
           return (
-            <div key={spec.id} className="stem-row">
+            <div
+              key={spec.id}
+              className={`stem-row ${isDimmed ? "stem-row--dimmed" : ""}`}
+            >
               <div className="stem-label-wrap">
                 <span
                   className="stem-swatch"
@@ -369,21 +395,27 @@ export function StemMixer({
                   type="button"
                   className={`ms-btn ${setting.muted ? "ms-btn--mute" : ""}`}
                   disabled={!hasSeparation}
+                  title={messages.mixer.muteTooltip}
+                  aria-label={`${messages.stems[spec.id]} ${messages.mixer.muteTooltip}`}
+                  aria-pressed={setting.muted}
                   onClick={() =>
                     onUpdateTrack(spec.id, { muted: !setting.muted })
                   }
                 >
-                  {messages.mixer.mute}
+                  <VolumeX size={14} strokeWidth={1.5} />
                 </button>
                 <button
                   type="button"
                   className={`ms-btn ${setting.solo ? "ms-btn--solo" : ""}`}
                   disabled={!hasSeparation}
+                  title={messages.mixer.soloTooltip}
+                  aria-label={`${messages.stems[spec.id]} ${messages.mixer.soloTooltip}`}
+                  aria-pressed={setting.solo}
                   onClick={() =>
                     onUpdateTrack(spec.id, { solo: !setting.solo })
                   }
                 >
-                  {messages.mixer.solo}
+                  <Headphones size={14} strokeWidth={1.5} />
                 </button>
                 <input
                   type="range"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import inspect
 import io
 import os
 import sys
@@ -105,12 +106,36 @@ def run_isolated_task(
                         )
                     )
 
-                stem_paths = engine.separate(
-                    audio_path=src_path,
-                    output_dir=stems_dir,
-                    on_progress=_emit_progress,
-                    ffmpeg_bin=ffmpeg_bin,
-                )
+                def _emit_unit_progress(
+                    pct: float,
+                    stage: str,
+                    done_units: int,
+                    total_units: int,
+                    post_seconds: float = 4.0,
+                ) -> None:
+                    event_queue.put(
+                        (
+                            "progress",
+                            {
+                                "progress": float(pct),
+                                "stage": stage,
+                                "done_units": int(done_units),
+                                "total_units": int(total_units),
+                                "post_seconds": float(post_seconds),
+                            },
+                        )
+                    )
+
+                sep_kwargs: dict[str, Any] = {
+                    "audio_path": src_path,
+                    "output_dir": stems_dir,
+                    "on_progress": _emit_progress,
+                    "ffmpeg_bin": ffmpeg_bin,
+                }
+                if "on_unit_progress" in inspect.signature(engine.separate).parameters:
+                    sep_kwargs["on_unit_progress"] = _emit_unit_progress
+
+                stem_paths = engine.separate(**sep_kwargs)
                 cleanup_worker_memory()
 
                 event_queue.put(
@@ -155,14 +180,17 @@ def run_isolated_task(
 
                 midi_opts = MidiCleanOptions.model_validate(options)
                 cache = CacheManager(Path(cache_dir))
-                stem_paths = cache.get_all_stem_paths(sha256, midi_opts.engine)
+                stem_paths = cache.get_all_stem_paths(
+                    sha256, midi_opts.separation_engine
+                )
                 if stem_paths is None:
                     raise FileNotFoundError(
-                        f"Separated stems not found for sha256={sha256}, engine={midi_opts.engine}"
+                        f"Separated stems not found for sha256={sha256}, "
+                        f"engine={midi_opts.separation_engine}"
                     )
 
                 sep_meta = cache.get_job_result(
-                    sha256, f"separate_stems__{midi_opts.engine}"
+                    sha256, f"separate_stems__{midi_opts.separation_engine}"
                 ) or {}
                 bpm = float(sep_meta.get("bpm") or 120.0)
                 key_tonic = str(sep_meta.get("key_tonic") or "C")
@@ -182,6 +210,26 @@ def run_isolated_task(
                         )
                     )
 
+                def _emit_midi_unit_progress(
+                    pct: float,
+                    stage: str,
+                    done_units: int,
+                    total_units: int,
+                    post_seconds: float = 4.0,
+                ) -> None:
+                    event_queue.put(
+                        (
+                            "progress",
+                            {
+                                "progress": float(pct),
+                                "stage": stage,
+                                "done_units": int(done_units),
+                                "total_units": int(total_units),
+                                "post_seconds": float(post_seconds),
+                            },
+                        )
+                    )
+
                 result = run_midi_transcription_pipeline(
                     sha256=sha256,
                     stem_paths=stem_paths,
@@ -194,6 +242,7 @@ def run_isolated_task(
                     onnx_model_path=Path(basic_pitch_onnx_path),
                     ffmpeg_bin=ffmpeg_bin,
                     on_progress=_emit_midi_progress,
+                    on_unit_progress=_emit_midi_unit_progress,
                 )
                 result["worker_pid"] = worker_pid
                 event_queue.put(
@@ -209,6 +258,11 @@ def run_isolated_task(
                         {"progress": 50.0, "stage": "running_echo_check"},
                     )
                 )
+                sleep_sec = float(options.get("sleep_seconds") or 0.0)
+                if sleep_sec > 0.0:
+                    import time
+
+                    time.sleep(min(30.0, sleep_sec))
                 if options.get("simulate_error"):
                     print(
                         "echo_check diagnostic stderr: simulated failure requested",
@@ -242,5 +296,28 @@ def run_isolated_task(
                 },
             )
         )
+    except BaseException as exc:
+        tb_text = traceback.format_exc()
+        captured = stderr_buffer.getvalue().strip()
+        combined_stderr = "\n".join(part for part in (captured, tb_text) if part)
+        try:
+            event_queue.put(
+                (
+                    "failed",
+                    {
+                        "worker_pid": worker_pid,
+                        "error": f"{type(exc).__name__}: {exc}",
+                        "stderr": combined_stderr,
+                    },
+                )
+            )
+        except Exception:
+            pass
+        raise
     finally:
         cleanup_worker_memory()
+        try:
+            event_queue.close()
+            event_queue.join_thread()
+        except Exception:
+            pass

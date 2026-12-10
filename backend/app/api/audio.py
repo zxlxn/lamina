@@ -37,6 +37,32 @@ def get_engines() -> list[EngineInfo]:
     return list_engines()
 
 
+_ORIGINAL_MEDIA_TYPES: dict[str, str] = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+}
+
+
+@router.get("/{sha256}/original")
+def stream_original_audio(
+    request: Request,
+    sha256: str,
+) -> FileResponse:
+    cache: CacheManager = request.app.state.cache
+    audio_path = cache.get_audio_path(sha256)
+    if audio_path is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Original audio not found for sha256={sha256}",
+        )
+    media_type = _ORIGINAL_MEDIA_TYPES.get(
+        audio_path.suffix.lower(), "application/octet-stream"
+    )
+    return FileResponse(path=audio_path, media_type=media_type)
+
+
 @router.get("/{sha256}/stems/{track}")
 def stream_stem(
     request: Request,

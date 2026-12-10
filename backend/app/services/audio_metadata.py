@@ -36,9 +36,10 @@ def _probe_with_ffprobe(
     try:
         proc = subprocess.run(
             cmd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=60,
             check=False,
         )
     except FileNotFoundError as exc:

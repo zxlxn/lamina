@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 StemName = Literal["vocals", "drums", "bass", "guitar", "piano", "other"]
 STEM_NAMES: tuple[StemName, ...] = (
@@ -25,7 +25,14 @@ MidiTrackName = Literal[
     "other",
 ]
 QuantizeGrid = Literal["off", "1/8", "1/16"]
-MidiBackendType = Literal["onnx_coreml", "onnx_cpu", "dsp_fallback"]
+MidiEngineId = Literal["dettato", "basic_pitch"]
+MidiBackendType = Literal[
+    "dettato_mps",
+    "dettato_cpu",
+    "onnx_coreml",
+    "onnx_cpu",
+    "dsp_fallback",
+]
 
 SeparationEngineId = Literal["htdemucs_6s", "roformer_hybrid"]
 AudioExportFormat = Literal["mp3", "wav"]
@@ -78,13 +85,40 @@ class EngineInfo(BaseModel):
     detail: str
 
 
+class MidiEngineInfo(BaseModel):
+    id: MidiEngineId
+    available: bool
+    detail: str
+
+
 class MidiCleanOptions(BaseModel):
-    engine: SeparationEngineId = "htdemucs_6s"
+    midi_engine: MidiEngineId = "dettato"
+    separation_engine: SeparationEngineId = "htdemucs_6s"
+    guitar_de_distortion: bool = True
+    sustain_merge_gap_ms: float = Field(default=40.0, ge=0.0, le=200.0)
     ghost_note_cut: bool = True
     ghost_note_min_ms: float = Field(default=50.0, ge=0.0, le=500.0)
     quantize: QuantizeGrid = "1/16"
     key_snap: bool = True
+    key_snap_guitar_bass: bool = False
     multi_guitar_split: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_engine_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        payload = dict(data)
+        if "engine" in payload:
+            raw_engine = payload.pop("engine")
+            if raw_engine in ("dettato", "basic_pitch") and "midi_engine" not in payload:
+                payload["midi_engine"] = raw_engine
+            elif (
+                raw_engine in ("htdemucs_6s", "roformer_hybrid")
+                and "separation_engine" not in payload
+            ):
+                payload["separation_engine"] = raw_engine
+        return payload
 
 
 class MidiTrackSummary(BaseModel):
@@ -116,6 +150,11 @@ class JobRecord(BaseModel):
     worker_pid: int | None = None
     created_at: float
     updated_at: float
+    started_at: float | None = None
+    elapsed_seconds: float = 0.0
+    eta_seconds: float | None = None
+    done_units: int | None = None
+    total_units: int | None = None
     result: dict[str, Any] | None = None
     error: str | None = None
     stderr: str | None = None
@@ -125,3 +164,207 @@ class HealthResponse(BaseModel):
     status: Literal["ok"]
     service: str
     milestone: str
+
+
+class NoteEventPayload(BaseModel):
+    pitch: int = Field(..., ge=0, le=127)
+    start: float = Field(..., ge=0.0)
+    end: float = Field(..., gt=0.0)
+    velocity: int = Field(default=90, ge=1, le=127)
+    pan_score: float = Field(default=0.0, ge=-1.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _check_end_after_start(self) -> "NoteEventPayload":
+        if self.end <= self.start:
+            raise ValueError("Note end time must be strictly greater than start time")
+        return self
+
+
+class MidiNotesResponse(BaseModel):
+    job_id: str
+    sha256: str
+    options_hash: str
+    bpm: float
+    key_label: str
+    tracks: dict[MidiTrackName, list[NoteEventPayload]]
+
+
+class MidiNotesPatchRequest(BaseModel):
+    tracks: dict[MidiTrackName, list[NoteEventPayload]]
+
+
+class MidiNotesPatchResponse(BaseModel):
+    job_id: str
+    sha256: str
+    options_hash: str
+    updated_at: float
+    tracks: list[MidiTrackSummary]
+
+
+class ScoreBarTiming(BaseModel):
+    index: int
+    start_sec: float
+    end_sec: float
+
+
+class FrettedNoteDto(BaseModel):
+    pitch: int
+    start: float
+    end: float
+    string: int
+    fret: int
+    velocity: int
+
+
+class AlphaTexResponse(BaseModel):
+    job_id: str
+    sha256: str
+    options_hash: str
+    track: MidiTrackName
+    bpm: float
+    bar_duration_sec: float
+    total_bars: int
+    note_count: int
+    bars: list[ScoreBarTiming]
+    alphatex: str
+    fingerings: list[FrettedNoteDto]
+
+
+CatalogFilter = Literal["songs", "albums", "artists"]
+LyricsStatus = Literal["synced", "plain", "not_found"]
+
+
+class CatalogSuggestionsResponse(BaseModel):
+    query: str
+    suggestions: list[str]
+
+
+class CatalogSongItem(BaseModel):
+    video_id: str | None = None
+    track_id: str | None = None
+    title: str
+    artist: str
+    album: str | None = None
+    duration_seconds: float | None = None
+    thumbnail_url: str | None = None
+    too_long: bool = False
+
+
+class CatalogAlbumItem(BaseModel):
+    browse_id: str
+    title: str
+    artist: str
+    year: str | None = None
+    thumbnail_url: str | None = None
+
+
+class CatalogArtistItem(BaseModel):
+    browse_id: str
+    name: str
+    subscribers: str | None = None
+    thumbnail_url: str | None = None
+
+
+class CatalogSearchResponse(BaseModel):
+    query: str
+    filter: CatalogFilter
+    songs: list[CatalogSongItem] = Field(default_factory=list)
+    albums: list[CatalogAlbumItem] = Field(default_factory=list)
+    artists: list[CatalogArtistItem] = Field(default_factory=list)
+
+
+class CatalogAlbumDetailResponse(BaseModel):
+    browse_id: str
+    title: str
+    artist: str
+    year: str | None = None
+    thumbnail_url: str | None = None
+    tracks: list[CatalogSongItem]
+
+
+class CatalogArtistDetailResponse(BaseModel):
+    browse_id: str
+    name: str
+    thumbnail_url: str | None = None
+    top_songs: list[CatalogSongItem]
+    albums: list[CatalogAlbumItem]
+
+
+class CatalogImportRequest(BaseModel):
+    video_id: str | None = None
+    url: str | None = None
+    title: str | None = None
+    artist: str | None = None
+    album: str | None = None
+    thumbnail_url: str | None = None
+    duration_seconds: float | None = None
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> "CatalogImportRequest":
+        vid = (self.video_id or "").strip()
+        raw_url = (self.url or "").strip()
+        title = (self.title or "").strip()
+        if not vid and not raw_url and not title:
+            raise ValueError("One of video_id, url, or title must be provided")
+        return self
+
+
+class LyricLine(BaseModel):
+    time_sec: float
+    text: str
+
+
+class TrackEnrichmentResponse(BaseModel):
+    sha256: str
+    title: str
+    artist: str | None = None
+    album: str | None = None
+    cover_url: str | None = None
+    lyrics_status: LyricsStatus = "not_found"
+    synced_lines: list[LyricLine] = Field(default_factory=list)
+    plain_lyrics: str | None = None
+    source: str | None = None
+
+
+class LibraryTrackItem(BaseModel):
+    sha256: str
+    title: str
+    artist: str | None = None
+    album: str | None = None
+    artwork_url: str | None = None
+    duration_seconds: float
+    bpm: float | None = None
+    key_label: str | None = None
+    has_stems: bool = False
+    has_midi: bool = False
+    separation_engine: SeparationEngineId | None = None
+    midi_engine: MidiEngineId | None = None
+    updated_at: float
+    active_job_id: str | None = None
+    active_job_type: JobType | None = None
+    active_job_status: Literal["running", "queued", "failed"] | None = None
+    active_job_stage: str | None = None
+    active_job_progress: float | None = None
+    active_job_eta_seconds: float | None = None
+    active_job_error: str | None = None
+    queue_position: int | None = None
+
+
+class LibraryListResponse(BaseModel):
+    tracks: list[LibraryTrackItem] = Field(default_factory=list)
+
+
+class LibraryOpenResponse(BaseModel):
+    upload: UploadResponse
+    separation: dict[str, Any] | None = None
+    midi_result: dict[str, Any] | None = None
+    midi_job_id: str | None = None
+    enrichment: TrackEnrichmentResponse | None = None
+    active_separation_job: JobRecord | None = None
+    active_midi_job: JobRecord | None = None
+
+
+class LibraryDeleteResponse(BaseModel):
+    sha256: str
+    deleted: bool = True
+    removed_jobs: int = 0

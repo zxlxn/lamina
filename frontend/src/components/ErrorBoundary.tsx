@@ -62,23 +62,26 @@ export class ErrorBoundary extends Component<
         <div className="error-boundary-shell">
           <div className="error-boundary-card" role="alert">
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <AlertTriangle size={18} color="#b91c1c" />
+              <AlertTriangle size={18} strokeWidth={1.5} color="#b91c1c" />
               <h1 className="section-title">{copy.title}</h1>
             </div>
             <p className="dropzone-hint" style={{ textAlign: "left" }}>
               {copy.subtitle}
             </p>
-            <pre className="stderr-pre">
-              {this.state.errorMessage}
-              {this.state.componentStack}
-            </pre>
+            <details className="error-details">
+              <summary>{copy.detailsLabel}</summary>
+              <pre className="stderr-pre">
+                {this.state.errorMessage}
+                {this.state.componentStack}
+              </pre>
+            </details>
             <div style={{ display: "flex", gap: "8px" }}>
               <button
                 type="button"
                 className="btn btn--primary"
                 onClick={this.handleReset}
               >
-                <RotateCcw size={14} />
+                <RotateCcw size={14} strokeWidth={1.5} />
                 {copy.recover}
               </button>
               <button

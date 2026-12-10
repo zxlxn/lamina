@@ -1,31 +1,36 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { Cpu, FileAudio, RefreshCw, Upload } from "lucide-react";
+import { FileAudio, RefreshCw, Upload } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
 import type { Messages } from "../i18n/types";
 import type {
-  EngineInfo,
+  CatalogImportRequest,
   JobRecord,
-  SeparationEngineId,
   UploadResponse,
 } from "../types/api";
+import { CatalogBrowser } from "./CatalogBrowser";
 
 interface UploadZoneProps {
   upload: UploadResponse | null;
   uploading: boolean;
+  importing: CatalogImportRequest | null;
   uploadError: string | null;
-  engines: EngineInfo[];
-  selectedEngine: SeparationEngineId;
-  onSelectEngine: (engine: SeparationEngineId) => void;
+  backendOffline: boolean;
   job: JobRecord | null;
-  jobSubmitting: boolean;
   onUploadFile: (file: File) => void;
-  onRunSeparation: (force: boolean) => void;
+  onImportTrack: (req: CatalogImportRequest) => void;
+  onRetrySeparation: () => void;
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+function stripExtension(filename: string): string {
+  const cleaned = filename.replace(/\.[^/.]+$/, "");
+  return cleaned || filename;
+}
+
+function formatMinutesSeconds(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 function translateStage(stage: string, messages: Messages): string {
@@ -36,18 +41,18 @@ function translateStage(stage: string, messages: Messages): string {
 export function UploadZone({
   upload,
   uploading,
+  importing,
   uploadError,
-  engines,
-  selectedEngine,
-  onSelectEngine,
+  backendOffline,
   job,
-  jobSubmitting,
   onUploadFile,
-  onRunSeparation,
+  onImportTrack,
+  onRetrySeparation,
 }: UploadZoneProps) {
   const { messages } = useI18n();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [sourceTab, setSourceTab] = useState<"search" | "upload">("search");
 
   const handleFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -65,216 +70,192 @@ export function UploadZone({
     handleFiles(event.dataTransfer.files);
   };
 
-  const roformerInfo = engines.find((e) => e.id === "roformer_hybrid");
-  const roformerAvailable = roformerInfo?.available ?? false;
-  const isRunning =
-    jobSubmitting || job?.status === "queued" || job?.status === "running";
+  const isSeparating = Boolean(upload && !uploadError);
 
   return (
-    <section className="surface-card" aria-label={messages.upload.sectionTitle}>
-      <div className="section-header">
-        <h2 className="section-title">{messages.upload.sectionTitle}</h2>
-        <span className="section-caption mono-num">
-          {messages.upload.formatHint}
-        </span>
-      </div>
+    <section className="surface-card landing-card glass-window">
+      {backendOffline && (
+        <div
+          className="alert-error"
+          role="alert"
+          style={{ marginTop: 0, marginBottom: "14px" }}
+        >
+          <span>{messages.header.backendOffline}</span>
+        </div>
+      )}
 
-      <div
-        className={`dropzone ${dragActive ? "dropzone--active" : ""}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragActive(true);
-        }}
-        onDragLeave={() => setDragActive(false)}
-        onDrop={handleDrop}
-      >
-        <div className="dropzone-icon">
-          {upload ? <FileAudio size={18} /> : <Upload size={18} />}
+      {importing && !isSeparating ? (
+        <div className="landing-progress-card">
+          <div className="landing-track-head">
+            {importing.thumbnail_url ? (
+              <img
+                src={importing.thumbnail_url}
+                alt=""
+                className="catalog-thumb"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div className="dropzone-icon">
+                <FileAudio size={18} strokeWidth={1.5} />
+              </div>
+            )}
+            <div className="landing-track-meta">
+              <h2 className="landing-track-title">
+                {importing.title || messages.catalog.importingTitle}
+              </h2>
+              <span className="section-caption">
+                {importing.artist
+                  ? `${importing.artist} · ${messages.catalog.importingTitle}`
+                  : messages.catalog.importingTitle}
+              </span>
+            </div>
+          </div>
+
+          <div className="progress-track">
+            <div className="progress-fill progress-fill--indeterminate" />
+          </div>
         </div>
-        <p className="dropzone-title">
-          {uploading
-            ? messages.upload.dropTitleUploading
-            : upload
-              ? upload.filename
-              : messages.upload.dropTitleEmpty}
-        </p>
-        <p className="dropzone-hint">{messages.upload.dropSubtitle}</p>
-        <div style={{ display: "flex", gap: "8px", marginTop: "4px" }}>
-          <button
-            type="button"
-            className="btn btn--primary"
-            disabled={uploading}
-            onClick={() => inputRef.current?.click()}
-          >
-            <Upload size={14} />
-            {upload ? messages.upload.replaceTrack : messages.upload.chooseFile}
-          </button>
+      ) : !isSeparating ? (
+        <>
+          <div className="landing-tabs-head">
+            <div className="workspace-seg-group" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sourceTab === "search"}
+                className={`workspace-seg-btn ${
+                  sourceTab === "search" ? "workspace-seg-btn--active" : ""
+                }`}
+                onClick={() => setSourceTab("search")}
+              >
+                {messages.catalog.tabSearch}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sourceTab === "upload"}
+                className={`workspace-seg-btn ${
+                  sourceTab === "upload" ? "workspace-seg-btn--active" : ""
+                }`}
+                onClick={() => setSourceTab("upload")}
+              >
+                {messages.catalog.tabUpload}
+              </button>
+            </div>
+          </div>
+
+          {sourceTab === "search" ? (
+            <CatalogBrowser
+              disabled={uploading || Boolean(importing)}
+              onImportTrack={onImportTrack}
+            />
+          ) : (
+            <div
+              className={`dropzone ${dragActive ? "dropzone--active" : ""}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={handleDrop}
+            >
+              <div className="dropzone-icon">
+                <Upload size={18} strokeWidth={1.5} />
+              </div>
+              <p className="dropzone-title">
+                {uploading
+                  ? messages.upload.dropTitleUploading
+                  : messages.upload.dropTitleEmpty}
+              </p>
+              <p className="dropzone-hint">{messages.upload.dropSubtitle}</p>
+              <p className="section-caption mono-num">
+                {messages.upload.formatHint}
+              </p>
+              <div style={{ display: "flex", gap: "8px", marginTop: "6px" }}>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={uploading}
+                  onClick={() => inputRef.current?.click()}
+                >
+                  <Upload size={14} strokeWidth={1.5} />
+                  {messages.upload.chooseFile}
+                </button>
+              </div>
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".wav,.mp3,.flac,.m4a,audio/*"
+                style={{ display: "none" }}
+                onChange={handleInputChange}
+              />
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="landing-progress-card">
+          <div className="landing-track-head">
+            <div className="dropzone-icon">
+              <FileAudio size={18} strokeWidth={1.5} />
+            </div>
+            <div className="landing-track-meta">
+              <h2 className="landing-track-title">
+                {stripExtension(upload!.filename)}
+              </h2>
+              <span className="section-caption mono-num">
+                {formatMinutesSeconds(upload!.metadata.duration_seconds)} ·{" "}
+                {messages.upload.separatingTitle}
+              </span>
+            </div>
+          </div>
+
+          <div className="progress-track">
+            <div
+              className="progress-fill"
+              style={{
+                width: `${Math.min(100, Math.max(4, job?.progress ?? 8))}%`,
+              }}
+            />
+          </div>
+
+          <div className="landing-progress-foot">
+            <span>
+              {job ? translateStage(job.stage, messages) : messages.stages.queued}
+            </span>
+            <span className="mono-num">
+              {job ? `${job.progress.toFixed(0)}%` : ""}
+            </span>
+          </div>
+
+          {job?.status === "failed" && (
+            <div className="alert-error" role="alert">
+              <strong>{job.error || messages.upload.jobFailedFallback}</strong>
+              {job.stderr && (
+                <details className="error-details">
+                  <summary>{messages.errorBoundary.detailsLabel}</summary>
+                  <pre className="stderr-pre">{job.stderr}</pre>
+                </details>
+              )}
+              <div style={{ marginTop: "6px" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={onRetrySeparation}
+                >
+                  <RefreshCw size={13} strokeWidth={1.5} />
+                  {messages.upload.retrySeparation}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".wav,.mp3,.flac,.m4a,audio/*"
-          style={{ display: "none" }}
-          onChange={handleInputChange}
-        />
-      </div>
+      )}
 
       {uploadError && (
         <div className="alert-error" role="alert">
           <strong>{messages.upload.uploadFailed}</strong>
           <span>{uploadError}</span>
         </div>
-      )}
-
-      {upload && (
-        <>
-          <div className="meta-grid">
-            <div className="meta-cell">
-              <span className="meta-label">
-                {messages.upload.labelFormatProbe}
-              </span>
-              <span className="meta-value mono-num">
-                {upload.metadata.format.toUpperCase()} ·{" "}
-                {upload.metadata.extractor} (
-                {upload.metadata.probe_ms.toFixed(1)} ms)
-              </span>
-            </div>
-            <div className="meta-cell">
-              <span className="meta-label">
-                {messages.upload.labelDuration}
-              </span>
-              <span className="meta-value mono-num">
-                {upload.metadata.duration_seconds.toFixed(2)} s
-              </span>
-            </div>
-            <div className="meta-cell">
-              <span className="meta-label">
-                {messages.upload.labelSampleRateCh}
-              </span>
-              <span className="meta-value mono-num">
-                {upload.metadata.sample_rate} Hz · {upload.metadata.channels}ch
-              </span>
-            </div>
-            <div className="meta-cell">
-              <span className="meta-label">
-                {messages.upload.labelSizeCache}
-              </span>
-              <span className="meta-value mono-num">
-                {formatBytes(upload.metadata.file_size_bytes)} ·{" "}
-                {upload.cached
-                  ? messages.upload.cacheHit
-                  : messages.upload.cacheMiss}
-              </span>
-            </div>
-            <div className="meta-cell">
-              <span className="meta-label">{messages.upload.labelSha256}</span>
-              <span className="meta-value mono-num" title={upload.sha256}>
-                {upload.sha256.slice(0, 16)}...
-              </span>
-            </div>
-          </div>
-
-          <div className="job-panel">
-            <div className="job-toolbar">
-              <div>
-                <div className="section-title" style={{ fontSize: "13px" }}>
-                  {messages.upload.pipelineTitle}
-                </div>
-                <div className="section-caption">
-                  {messages.upload.pipelineSubtitle}
-                </div>
-              </div>
-              <div className="job-actions">
-                <select
-                  aria-label={messages.upload.engineLabel}
-                  className="select-control"
-                  value={selectedEngine}
-                  disabled={isRunning}
-                  onChange={(e) =>
-                    onSelectEngine(e.target.value as SeparationEngineId)
-                  }
-                >
-                  <option value="htdemucs_6s">
-                    {messages.upload.engineHtdemucs}
-                  </option>
-                  <option
-                    value="roformer_hybrid"
-                    disabled={!roformerAvailable}
-                  >
-                    {messages.upload.engineRoformer}
-                    {!roformerAvailable
-                      ? ` — ${messages.upload.engineUnavailable}`
-                      : ""}
-                  </option>
-                </select>
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={isRunning}
-                  onClick={() => onRunSeparation(false)}
-                >
-                  <Cpu size={14} />
-                  {messages.upload.runSeparation}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={isRunning}
-                  onClick={() => onRunSeparation(true)}
-                >
-                  <RefreshCw size={14} />
-                  {messages.upload.forceRerun}
-                </button>
-              </div>
-            </div>
-
-            {job && (
-              <>
-                <div className="progress-track">
-                  <div
-                    className="progress-fill"
-                    style={{
-                      width: `${Math.min(100, Math.max(0, job.progress))}%`,
-                    }}
-                  />
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    gap: "8px",
-                    fontSize: "12px",
-                    color: "#475569",
-                  }}
-                >
-                  <span>
-                    {translateStage(job.stage, messages)}
-                  </span>
-                  <span className="mono-num">
-                    {job.progress.toFixed(0)}% ·{" "}
-                    {messages.upload.workerPidLabel}=
-                    {job.worker_pid ?? "cache"} ·{" "}
-                    {job.cached
-                      ? messages.upload.cacheSourceLabel
-                      : messages.upload.freshSourceLabel}
-                  </span>
-                </div>
-
-                {job.status === "failed" && (
-                  <div className="alert-error" role="alert">
-                    <strong>
-                      {job.error || messages.upload.jobFailedFallback}
-                    </strong>
-                    {job.stderr && (
-                      <pre className="stderr-pre">{job.stderr}</pre>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </>
       )}
     </section>
   );

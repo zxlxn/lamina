@@ -35,6 +35,7 @@ def decode_audio_stereo_f32(
     """Decode WAV/MP3/FLAC/M4A to shape (2, samples) float32 via ffmpeg."""
     cmd = [
         ffmpeg_bin,
+        "-nostdin",
         "-v",
         "error",
         "-i",
@@ -47,7 +48,16 @@ def decode_audio_stereo_f32(
         "f32le",
         "pipe:1",
     ]
-    proc = subprocess.run(cmd, capture_output=True, check=False)
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=180,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"ffmpeg stereo decode timed out for {audio_path.name}") from exc
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"ffmpeg stereo decode failed: {err}")

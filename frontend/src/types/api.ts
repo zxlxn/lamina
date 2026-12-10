@@ -28,7 +28,13 @@ export type MidiTrackName =
   | "other";
 
 export type QuantizeGrid = "off" | "1/8" | "1/16";
-export type MidiBackendType = "onnx_coreml" | "onnx_cpu" | "dsp_fallback";
+export type MidiEngineId = "dettato" | "basic_pitch";
+export type MidiBackendType =
+  | "dettato_mps"
+  | "dettato_cpu"
+  | "onnx_coreml"
+  | "onnx_cpu"
+  | "dsp_fallback";
 
 export type SeparationEngineId = "htdemucs_6s" | "roformer_hybrid";
 export type AudioExportFormat = "mp3" | "wav";
@@ -78,12 +84,22 @@ export interface SeparationResult {
   peaks: Record<StemName, number[]>;
 }
 
+export interface MidiEngineInfo {
+  id: MidiEngineId;
+  available: boolean;
+  detail: string;
+}
+
 export interface MidiCleanOptions {
-  engine: SeparationEngineId;
+  midi_engine: MidiEngineId;
+  separation_engine: SeparationEngineId;
+  guitar_de_distortion: boolean;
+  sustain_merge_gap_ms: number;
   ghost_note_cut: boolean;
   ghost_note_min_ms: number;
   quantize: QuantizeGrid;
   key_snap: boolean;
+  key_snap_guitar_bass: boolean;
   multi_guitar_split: boolean;
 }
 
@@ -101,6 +117,8 @@ export interface MidiTrackSummary {
 export interface MidiTranscriptionResult {
   sha256: string;
   options_hash: string;
+  midi_engine: MidiEngineId;
+  separation_engine: SeparationEngineId;
   engine: SeparationEngineId;
   bpm: number;
   key_tonic: string;
@@ -134,6 +152,11 @@ export interface JobRecord {
   worker_pid: number | null;
   created_at: number;
   updated_at: number;
+  started_at?: number | null;
+  elapsed_seconds?: number;
+  eta_seconds?: number | null;
+  done_units?: number | null;
+  total_units?: number | null;
   result:
     | SeparationResult
     | MidiTranscriptionResult
@@ -165,4 +188,188 @@ export interface ExportMixRequest {
   engine: SeparationEngineId;
   format: AudioExportFormat;
   tracks: Record<StemName, TrackMixSetting>;
+}
+
+export interface NoteEventDto {
+  pitch: number;
+  start: number;
+  end: number;
+  velocity: number;
+  pan_score: number;
+}
+
+export interface MidiNotesResponse {
+  job_id: string;
+  sha256: string;
+  options_hash: string;
+  bpm: number;
+  key_label: string;
+  tracks: Partial<Record<MidiTrackName, NoteEventDto[]>>;
+}
+
+export interface MidiNotesPatchResponse {
+  job_id: string;
+  sha256: string;
+  options_hash: string;
+  updated_at: number;
+  tracks: MidiTrackSummary[];
+}
+
+export interface ScoreBarTiming {
+  index: number;
+  start_sec: number;
+  end_sec: number;
+}
+
+export interface FrettedNoteDto {
+  pitch: number;
+  start: number;
+  end: number;
+  string: number;
+  fret: number;
+  velocity: number;
+}
+
+export interface AlphaTexResponse {
+  job_id: string;
+  sha256: string;
+  options_hash: string;
+  track: MidiTrackName;
+  bpm: number;
+  bar_duration_sec: number;
+  total_bars: number;
+  note_count: number;
+  bars: ScoreBarTiming[];
+  alphatex: string;
+  fingerings: FrettedNoteDto[];
+}
+
+export type CatalogFilter = "songs" | "albums" | "artists";
+export type LyricsStatus = "synced" | "plain" | "not_found";
+
+export interface CatalogSuggestionsResponse {
+  query: string;
+  suggestions: string[];
+}
+
+export interface CatalogSongItem {
+  video_id: string | null;
+  track_id: string | null;
+  title: string;
+  artist: string;
+  album: string | null;
+  duration_seconds: number | null;
+  thumbnail_url: string | null;
+  too_long: boolean;
+}
+
+export interface CatalogAlbumItem {
+  browse_id: string;
+  title: string;
+  artist: string;
+  year: string | null;
+  thumbnail_url: string | null;
+}
+
+export interface CatalogArtistItem {
+  browse_id: string;
+  name: string;
+  subscribers: string | null;
+  thumbnail_url: string | null;
+}
+
+export interface CatalogSearchResponse {
+  query: string;
+  filter: CatalogFilter;
+  songs: CatalogSongItem[];
+  albums: CatalogAlbumItem[];
+  artists: CatalogArtistItem[];
+}
+
+export interface CatalogAlbumDetailResponse {
+  browse_id: string;
+  title: string;
+  artist: string;
+  year: string | null;
+  thumbnail_url: string | null;
+  tracks: CatalogSongItem[];
+}
+
+export interface CatalogArtistDetailResponse {
+  browse_id: string;
+  name: string;
+  thumbnail_url: string | null;
+  top_songs: CatalogSongItem[];
+  albums: CatalogAlbumItem[];
+}
+
+export interface CatalogImportRequest {
+  video_id?: string;
+  url?: string;
+  title?: string;
+  artist?: string;
+  album?: string | null;
+  thumbnail_url?: string | null;
+  duration_seconds?: number | null;
+}
+
+export interface LyricLine {
+  time_sec: number;
+  text: string;
+}
+
+export interface TrackEnrichmentResponse {
+  sha256: string;
+  title: string;
+  artist: string | null;
+  album: string | null;
+  cover_url: string | null;
+  lyrics_status: LyricsStatus;
+  synced_lines: LyricLine[];
+  plain_lyrics: string | null;
+  source: string | null;
+}
+
+export interface LibraryTrackItem {
+  sha256: string;
+  title: string;
+  artist: string | null;
+  album: string | null;
+  artwork_url: string | null;
+  duration_seconds: number;
+  bpm: number | null;
+  key_label: string | null;
+  has_stems: boolean;
+  has_midi: boolean;
+  separation_engine: SeparationEngineId | null;
+  midi_engine: MidiEngineId | null;
+  updated_at: number;
+  active_job_id: string | null;
+  active_job_type: JobType | null;
+  active_job_status: "running" | "queued" | "failed" | null;
+  active_job_stage: string | null;
+  active_job_progress: number | null;
+  active_job_eta_seconds: number | null;
+  active_job_error: string | null;
+  queue_position: number | null;
+}
+
+export interface LibraryListResponse {
+  tracks: LibraryTrackItem[];
+}
+
+export interface LibraryOpenResponse {
+  upload: UploadResponse;
+  separation: SeparationResult | null;
+  midi_result: MidiTranscriptionResult | null;
+  midi_job_id: string | null;
+  enrichment: TrackEnrichmentResponse | null;
+  active_separation_job: JobRecord | null;
+  active_midi_job: JobRecord | null;
+}
+
+export interface LibraryDeleteResponse {
+  sha256: string;
+  deleted: boolean;
+  removed_jobs: number;
 }

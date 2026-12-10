@@ -1,4 +1,12 @@
-import { Download, FileArchive, Music, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  FileArchive,
+  RefreshCw,
+  SlidersHorizontal,
+} from "lucide-react";
 import {
   getDawPackDownloadUrl,
   getMidiMultitrackDownloadUrl,
@@ -7,8 +15,11 @@ import {
 import { useI18n } from "../i18n/I18nContext";
 import type { Messages } from "../i18n/types";
 import type {
+  EngineInfo,
   JobRecord,
   MidiCleanOptions,
+  MidiEngineId,
+  MidiEngineInfo,
   MidiTrackName,
   MidiTranscriptionResult,
   QuantizeGrid,
@@ -18,8 +29,12 @@ import type {
 interface MidiPanelProps {
   sha256: string | null;
   separationEngine: SeparationEngineId;
+  engines: EngineInfo[];
+  selectedSeparationEngine: SeparationEngineId;
+  onSelectSeparationEngine: (engine: SeparationEngineId) => void;
+  onRerunSeparation: () => void;
   hasSeparatedStems: boolean;
-  keyLabel: string | null;
+  midiEngines: MidiEngineInfo[];
   options: MidiCleanOptions;
   onChangeOptions: (patch: Partial<MidiCleanOptions>) => void;
   midiJob: JobRecord | null;
@@ -45,20 +60,15 @@ function translateStage(stage: string, messages: Messages): string {
   return dict[stage] ?? stage;
 }
 
-function translateBackend(
-  backend: MidiTranscriptionResult["backend"],
-  messages: Messages,
-): string {
-  if (backend === "onnx_coreml") return messages.midi.backendOnnxCoreml;
-  if (backend === "onnx_cpu") return messages.midi.backendOnnxCpu;
-  return messages.midi.backendDspFallback;
-}
-
 export function MidiPanel({
   sha256,
   separationEngine,
+  engines,
+  selectedSeparationEngine,
+  onSelectSeparationEngine,
+  onRerunSeparation,
   hasSeparatedStems,
-  keyLabel,
+  midiEngines,
   options,
   onChangeOptions,
   midiJob,
@@ -68,157 +78,78 @@ export function MidiPanel({
   onRunMidi,
 }: MidiPanelProps) {
   const { messages } = useI18n();
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+
   const isRunning =
     midiSubmitting ||
     midiJob?.status === "queued" ||
     midiJob?.status === "running";
 
+  const dettatoInfo = midiEngines.find((e) => e.id === "dettato");
+  const dettatoAvailable = dettatoInfo?.available ?? true;
+  const roformerInfo = engines.find((e) => e.id === "roformer_hybrid");
+  const roformerAvailable = roformerInfo?.available ?? false;
+
   return (
     <section className="surface-card" aria-label={messages.midi.sectionTitle}>
       <div className="section-header">
         <h2 className="section-title">{messages.midi.sectionTitle}</h2>
-        <span className="section-caption">
-          {hasSeparatedStems
-            ? messages.midi.readyHint
-            : messages.midi.waitingStemsHint}
-        </span>
+        <span className="section-caption">{messages.midi.readyHint}</span>
       </div>
 
-      <div className="midi-options-bar">
-        <div className="midi-toggles-group">
-          <label className="check-pill">
-            <input
-              type="checkbox"
-              checked={options.ghost_note_cut}
-              disabled={!hasSeparatedStems || isRunning}
-              onChange={(e) =>
-                onChangeOptions({ ghost_note_cut: e.target.checked })
-              }
-            />
-            <span>{messages.midi.ghostCutToggle}</span>
-          </label>
-
-          <label className="select-pill">
-            <span>{messages.midi.quantizeLabel}</span>
-            <select
-              className="select-control"
-              value={options.quantize}
-              disabled={!hasSeparatedStems || isRunning}
-              onChange={(e) =>
-                onChangeOptions({ quantize: e.target.value as QuantizeGrid })
-              }
-            >
-              <option value="off">{messages.midi.quantizeOff}</option>
-              <option value="1/8">{messages.midi.quantize8}</option>
-              <option value="1/16">{messages.midi.quantize16}</option>
-            </select>
-          </label>
-
-          <label className="check-pill">
-            <input
-              type="checkbox"
-              checked={options.key_snap}
-              disabled={!hasSeparatedStems || isRunning}
-              onChange={(e) => onChangeOptions({ key_snap: e.target.checked })}
-            />
-            <span>
-              {messages.midi.keySnapToggle}
-              {keyLabel ? ` (${keyLabel})` : ""}
-            </span>
-          </label>
-
-          <label className="check-pill">
-            <input
-              type="checkbox"
-              checked={options.multi_guitar_split}
-              disabled={!hasSeparatedStems || isRunning}
-              onChange={(e) =>
-                onChangeOptions({ multi_guitar_split: e.target.checked })
-              }
-            />
-            <span>{messages.midi.multiGuitarToggle}</span>
-          </label>
-        </div>
-
-        <div className="job-actions">
-          <button
-            type="button"
-            className="btn btn--primary"
-            disabled={!hasSeparatedStems || isRunning}
-            onClick={() => onRunMidi(false)}
-          >
-            <Music size={14} />
-            {messages.midi.convertBtn}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={!hasSeparatedStems || isRunning}
-            onClick={() => onRunMidi(true)}
-          >
-            <RefreshCw size={14} />
-            {messages.midi.forceReconvertBtn}
-          </button>
-        </div>
-      </div>
-
-      {midiError && (
-        <div className="alert-error" role="alert">
-          <span>{midiError}</span>
-        </div>
-      )}
-
-      {midiJob && (
-        <div className="job-panel">
+      {isRunning && midiJob && (
+        <div className="job-panel" style={{ marginTop: 0, marginBottom: "14px" }}>
+          <div className="section-title" style={{ fontSize: "13px" }}>
+            {messages.midi.generatingTitle}
+          </div>
           <div className="progress-track">
             <div
               className="progress-fill"
               style={{
-                width: `${Math.min(100, Math.max(0, midiJob.progress))}%`,
+                width: `${Math.min(100, Math.max(4, midiJob.progress))}%`,
               }}
             />
           </div>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: "8px",
-              fontSize: "12px",
-              color: "#475569",
-            }}
-          >
+          <div className="landing-progress-foot">
             <span>{translateStage(midiJob.stage, messages)}</span>
-            <span className="mono-num">
-              {midiJob.progress.toFixed(0)}% · {messages.upload.workerPidLabel}=
-              {midiJob.worker_pid ?? "cache"} ·{" "}
-              {midiJob.cached
-                ? messages.upload.cacheSourceLabel
-                : messages.upload.freshSourceLabel}
-            </span>
+            <span className="mono-num">{midiJob.progress.toFixed(0)}%</span>
           </div>
+        </div>
+      )}
 
-          {midiJob.status === "failed" && (
-            <div className="alert-error" role="alert">
-              <strong>
-                {midiJob.error || messages.midi.jobFailedFallback}
-              </strong>
-              {midiJob.stderr && (
-                <pre className="stderr-pre">{midiJob.stderr}</pre>
-              )}
-            </div>
+      {midiError && (
+        <div className="alert-error" role="alert" style={{ marginBottom: "12px" }}>
+          <span>{midiError}</span>
+        </div>
+      )}
+
+      {midiJob?.status === "failed" && (
+        <div className="alert-error" role="alert" style={{ marginBottom: "12px" }}>
+          <strong>{midiJob.error || messages.midi.jobFailedFallback}</strong>
+          {midiJob.stderr && (
+            <details className="error-details">
+              <summary>{messages.errorBoundary.detailsLabel}</summary>
+              <pre className="stderr-pre">{midiJob.stderr}</pre>
+            </details>
           )}
+          <div style={{ marginTop: "6px" }}>
+            <button
+              type="button"
+              className="btn"
+              disabled={!hasSeparatedStems || isRunning}
+              onClick={() => onRunMidi(true)}
+            >
+              <RefreshCw size={13} strokeWidth={1.5} />
+              {messages.workspace.retryMidiCta}
+            </button>
+          </div>
         </div>
       )}
 
       {midiResult && sha256 && (
         <>
-          <div className="midi-export-bar">
-            <div className="meta-pill" title={midiResult.backend_detail}>
-              <span className="mono-num">
-                {translateBackend(midiResult.backend, messages)}
-              </span>
-              <span>·</span>
+          <div className="midi-export-bar" style={{ marginTop: 0 }}>
+            <div className="meta-pill">
               <span className="mono-num">{midiResult.key_label}</span>
             </div>
 
@@ -231,7 +162,7 @@ export function MidiPanel({
                 )}
                 download
               >
-                <Download size={14} />
+                <Download size={14} strokeWidth={1.5} />
                 {messages.midi.downloadAllMid}
               </a>
               <a
@@ -243,7 +174,7 @@ export function MidiPanel({
                 )}
                 download
               >
-                <FileArchive size={14} />
+                <FileArchive size={14} strokeWidth={1.5} />
                 {messages.midi.downloadDawZip}
               </a>
             </div>
@@ -267,19 +198,8 @@ export function MidiPanel({
                     </span>
                   </div>
 
-                  <span className="mini-badge mono-num">
-                    {item.is_drum
-                      ? messages.midi.gmDrumChannel
-                      : `${messages.midi.gmProgramPrefix} ${item.program}`}
-                  </span>
-
                   <span className="midi-stat mono-num">
                     {item.note_count} {messages.midi.notesUnit}
-                  </span>
-
-                  <span className="midi-substat mono-num">
-                    {messages.midi.removedGhostsLabel} {item.removed_ghost_notes} ·{" "}
-                    {messages.midi.snappedKeyLabel} {item.snapped_key_notes}
                   </span>
 
                   <div className="stem-downloads">
@@ -301,6 +221,169 @@ export function MidiPanel({
           </div>
         </>
       )}
+
+      <div className="advanced-section">
+        <button
+          type="button"
+          className="btn advanced-toggle-btn"
+          aria-expanded={advancedOpen}
+          onClick={() => setAdvancedOpen((v) => !v)}
+        >
+          <SlidersHorizontal size={13} strokeWidth={1.5} />
+          <span>{messages.midi.advancedSettings}</span>
+          {advancedOpen ? (
+            <ChevronUp size={13} strokeWidth={1.5} />
+          ) : (
+            <ChevronDown size={13} strokeWidth={1.5} />
+          )}
+        </button>
+
+        {advancedOpen && (
+          <div className="advanced-panel">
+            <div className="midi-options-bar">
+              <div className="midi-toggles-group">
+                <label className="select-pill">
+                  <span>{messages.midi.midiEngineLabel}</span>
+                  <select
+                    className="select-control"
+                    aria-label={messages.midi.midiEngineLabel}
+                    value={options.midi_engine}
+                    disabled={!hasSeparatedStems || isRunning}
+                    onChange={(e) =>
+                      onChangeOptions({
+                        midi_engine: e.target.value as MidiEngineId,
+                      })
+                    }
+                  >
+                    <option value="dettato" disabled={!dettatoAvailable}>
+                      {messages.midi.midiEngineDettato}
+                    </option>
+                    <option value="basic_pitch">
+                      {messages.midi.midiEngineBasicPitch}
+                    </option>
+                  </select>
+                </label>
+
+                <label className="select-pill">
+                  <span>{messages.midi.quantizeLabel}</span>
+                  <select
+                    className="select-control"
+                    value={options.quantize}
+                    disabled={!hasSeparatedStems || isRunning}
+                    onChange={(e) =>
+                      onChangeOptions({
+                        quantize: e.target.value as QuantizeGrid,
+                      })
+                    }
+                  >
+                    <option value="off">{messages.midi.quantizeOff}</option>
+                    <option value="1/8">{messages.midi.quantize8}</option>
+                    <option value="1/16">{messages.midi.quantize16}</option>
+                  </select>
+                </label>
+
+                <label className="check-pill">
+                  <input
+                    type="checkbox"
+                    checked={options.guitar_de_distortion}
+                    disabled={!hasSeparatedStems || isRunning}
+                    onChange={(e) =>
+                      onChangeOptions({ guitar_de_distortion: e.target.checked })
+                    }
+                  />
+                  <span>{messages.midi.guitarDeDistortionToggle}</span>
+                </label>
+
+                <label className="check-pill">
+                  <input
+                    type="checkbox"
+                    checked={options.ghost_note_cut}
+                    disabled={!hasSeparatedStems || isRunning}
+                    onChange={(e) =>
+                      onChangeOptions({ ghost_note_cut: e.target.checked })
+                    }
+                  />
+                  <span>{messages.midi.ghostCutToggle}</span>
+                </label>
+
+                <label className="check-pill">
+                  <input
+                    type="checkbox"
+                    checked={options.key_snap_guitar_bass}
+                    disabled={!hasSeparatedStems || isRunning}
+                    onChange={(e) =>
+                      onChangeOptions({ key_snap_guitar_bass: e.target.checked })
+                    }
+                  />
+                  <span>{messages.midi.keySnapGuitarBassToggle}</span>
+                </label>
+
+                <label className="check-pill">
+                  <input
+                    type="checkbox"
+                    checked={options.multi_guitar_split}
+                    disabled={!hasSeparatedStems || isRunning}
+                    onChange={(e) =>
+                      onChangeOptions({ multi_guitar_split: e.target.checked })
+                    }
+                  />
+                  <span>{messages.midi.multiGuitarToggle}</span>
+                </label>
+              </div>
+
+              <div className="job-actions">
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={!hasSeparatedStems || isRunning}
+                  onClick={() => onRunMidi(true)}
+                >
+                  <RefreshCw size={13} strokeWidth={1.5} />
+                  {messages.midi.applyAndRebuild}
+                </button>
+              </div>
+            </div>
+
+            <div className="advanced-sep-row">
+              <label className="select-pill">
+                <span>{messages.upload.engineLabel}</span>
+                <select
+                  aria-label={messages.upload.engineLabel}
+                  className="select-control"
+                  value={selectedSeparationEngine}
+                  onChange={(e) =>
+                    onSelectSeparationEngine(
+                      e.target.value as SeparationEngineId,
+                    )
+                  }
+                >
+                  <option value="htdemucs_6s">
+                    {messages.upload.engineHtdemucs}
+                  </option>
+                  <option
+                    value="roformer_hybrid"
+                    disabled={!roformerAvailable}
+                  >
+                    {messages.upload.engineRoformer}
+                    {!roformerAvailable
+                      ? ` (${messages.upload.engineUnavailable})`
+                      : ""}
+                  </option>
+                </select>
+              </label>
+
+              <button
+                type="button"
+                className="btn"
+                onClick={onRerunSeparation}
+              >
+                <RefreshCw size={13} strokeWidth={1.5} />
+                {messages.upload.rerunSeparation}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

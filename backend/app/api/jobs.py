@@ -3,7 +3,11 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request, status
 
 from app.schemas import JobCreateRequest, JobRecord
-from app.services.job_manager import JobManager
+from app.services.job_manager import (
+    JobConflictError,
+    JobManager,
+    JobNotFoundError,
+)
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
@@ -41,3 +45,37 @@ def get_job(request: Request, job_id: str) -> JobRecord:
             detail=f"Job not found: {job_id}",
         )
     return record
+
+
+@router.post("/{job_id}/cancel", response_model=JobRecord)
+def cancel_job(request: Request, job_id: str) -> JobRecord:
+    manager: JobManager = request.app.state.job_manager
+    try:
+        return manager.cancel_job(job_id)
+    except JobNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Job not found: {job_id}",
+        ) from exc
+    except JobConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post("/{job_id}/prioritize", response_model=JobRecord)
+def prioritize_job(request: Request, job_id: str) -> JobRecord:
+    manager: JobManager = request.app.state.job_manager
+    try:
+        return manager.prioritize_job(job_id)
+    except JobNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Job not found: {job_id}",
+        ) from exc
+    except JobConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc

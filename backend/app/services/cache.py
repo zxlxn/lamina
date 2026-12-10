@@ -200,3 +200,30 @@ class CacheManager:
                 "result": result,
             },
         )
+
+    def get_source_meta_path(self, sha256: str) -> Path:
+        return self._entry_dir(sha256) / "source_meta.json"
+
+    def save_source_meta(self, sha256: str, meta: dict[str, Any]) -> None:
+        write_json_atomic(self.get_source_meta_path(sha256), meta)
+
+    def get_source_meta(self, sha256: str) -> dict[str, Any] | None:
+        path = self.get_source_meta_path(sha256)
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def get_enrichment_path(self, sha256: str) -> Path:
+        return self._entry_dir(sha256) / "enrichment.json"
+
+    def save_enrichment(self, sha256: str, payload: dict[str, Any]) -> None:
+        write_json_atomic(self.get_enrichment_path(sha256), payload)
+
+    def get_enrichment(self, sha256: str) -> dict[str, Any] | None:
+        path = self.get_enrichment_path(sha256)
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def get_cover_path(self, sha256: str) -> Path:
+        return self._entry_dir(sha256) / "cover.jpg"

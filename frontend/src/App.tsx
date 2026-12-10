@@ -1,32 +1,71 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Music, RefreshCw } from "lucide-react";
+import {
+  cancelJob,
   createJob,
+  deleteLibraryTrack,
   exportCustomMix,
   fetchEngines,
   fetchHealth,
   fetchJob,
+  fetchLibrary,
+  fetchMidiEngines,
+  fetchMidiNotes,
+  fetchTrackEnrichment,
+  getOriginalAudioUrl,
+  importCatalogTrack,
+  openLibraryTrack,
+  prioritizeJob,
   uploadAudioFile,
 } from "./api/client";
+import { MidiSynthEngine, type MonitorMode } from "./audio/MidiSynthEngine";
 import { StemMixerEngine } from "./audio/StemMixerEngine";
 import { FloatingHeader } from "./components/FloatingHeader";
 import { FloatingTransportBar } from "./components/FloatingTransportBar";
+import { LibraryDrawer } from "./components/LibraryDrawer";
+import { LyricsViewer } from "./components/LyricsViewer";
 import { MidiPanel } from "./components/MidiPanel";
+import { OpenTrackModal } from "./components/OpenTrackModal";
+import { PianoRollEditor } from "./components/PianoRollEditor";
+import { ScoreTabViewer } from "./components/ScoreTabViewer";
 import { StemMixer } from "./components/StemMixer";
+import { StemSidebar } from "./components/StemSidebar";
 import { UploadZone } from "./components/UploadZone";
 import { useI18n } from "./i18n/I18nContext";
 import {
   STEM_NAMES,
   type AudioExportFormat,
+  type CatalogImportRequest,
   type EngineInfo,
   type JobRecord,
+  type LibraryTrackItem,
   type MidiCleanOptions,
+  type MidiEngineInfo,
+  type MidiNotesPatchResponse,
+  type MidiTrackName,
   type MidiTranscriptionResult,
+  type NoteEventDto,
   type SeparationEngineId,
   type SeparationResult,
   type StemName,
+  type TrackEnrichmentResponse,
   type TrackMixSetting,
   type UploadResponse,
 } from "./types/api";
+
+type WorkspaceTab =
+  | "mixer"
+  | "score"
+  | "pianoroll"
+  | "split"
+  | "lyrics"
+  | "midi";
 
 function createDefaultTracks(): Record<StemName, TrackMixSetting> {
   const out = {} as Record<StemName, TrackMixSetting>;
@@ -37,14 +76,18 @@ function createDefaultTracks(): Record<StemName, TrackMixSetting> {
 }
 
 function createDefaultMidiOptions(
-  engine: SeparationEngineId,
+  separationEngine: SeparationEngineId,
 ): MidiCleanOptions {
   return {
-    engine,
+    midi_engine: "dettato",
+    separation_engine: separationEngine,
+    guitar_de_distortion: true,
+    sustain_merge_gap_ms: 40,
     ghost_note_cut: true,
     ghost_note_min_ms: 50,
     quantize: "1/16",
     key_snap: true,
+    key_snap_guitar_bass: false,
     multi_guitar_split: true,
   };
 }
@@ -74,27 +117,49 @@ function isMidiResult(
 }
 
 export function App() {
-  const { messages } = useI18n();
+  const { messages, format } = useI18n();
   const mixerEngine = useMemo(() => new StemMixerEngine(), []);
-
-  const [healthStatus, setHealthStatus] = useState<"checking" | "ok" | "error">(
-    "checking",
+  const midiSynth = useMemo(
+    () => new MidiSynthEngine(mixerEngine),
+    [mixerEngine],
   );
-  const [healthError, setHealthError] = useState<string | null>(null);
+  const autoMidiKeyRef = useRef<string>("");
+  const sessionSeqRef = useRef(0);
+  const prefetchedEnrichmentShaRef = useRef<string | null>(null);
+
+  const [backendOffline, setBackendOffline] = useState(false);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
+  const [midiEngines, setMidiEngines] = useState<MidiEngineInfo[]>([]);
   const [selectedEngine, setSelectedEngine] =
     useState<SeparationEngineId>("htdemucs_6s");
 
+  const [libraryItems, setLibraryItems] = useState<LibraryTrackItem[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryDrawerOpen, setLibraryDrawerOpen] = useState(false);
+  const [librarySyncedAtMs, setLibrarySyncedAtMs] = useState(() => Date.now());
+  const [openingLibrarySha, setOpeningLibrarySha] = useState<string | null>(null);
+  const [deletingLibrarySha, setDeletingLibrarySha] = useState<string | null>(null);
+  const [busyLibraryJobId, setBusyLibraryJobId] = useState<string | null>(null);
+
   const [upload, setUpload] = useState<UploadResponse | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [importingTrack, setImportingTrack] =
+    useState<CatalogImportRequest | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [openTrackModalOpen, setOpenTrackModalOpen] = useState(false);
+
+  const [enrichment, setEnrichment] = useState<TrackEnrichmentResponse | null>(
+    null,
+  );
+  const [enrichmentLoading, setEnrichmentLoading] = useState(false);
 
   const [job, setJob] = useState<JobRecord | null>(null);
-  const [jobSubmitting, setJobSubmitting] = useState(false);
 
   const [separation, setSeparation] = useState<SeparationResult | null>(null);
   const [tracks, setTracks] =
     useState<Record<StemName, TrackMixSetting>>(createDefaultTracks);
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
   const [mixerReady, setMixerReady] = useState(false);
   const [stemsLoading, setStemsLoading] = useState(false);
   const [stemsLoadProgress, setStemsLoadProgress] = useState({
@@ -108,38 +173,70 @@ export function App() {
   const [midiOptions, setMidiOptions] = useState<MidiCleanOptions>(() =>
     createDefaultMidiOptions("htdemucs_6s"),
   );
+  const midiOptionsRef = useRef(midiOptions);
+  midiOptionsRef.current = midiOptions;
+
   const [midiJob, setMidiJob] = useState<JobRecord | null>(null);
+  const [completedMidiJobId, setCompletedMidiJobId] = useState<string | null>(
+    null,
+  );
   const [midiSubmitting, setMidiSubmitting] = useState(false);
   const [midiResult, setMidiResult] =
     useState<MidiTranscriptionResult | null>(null);
   const [midiError, setMidiError] = useState<string | null>(null);
 
+  const [activeMidiTrack, setActiveMidiTrack] =
+    useState<MidiTrackName>("guitar_lead");
+  const [midiNotesMap, setMidiNotesMap] = useState<
+    Partial<Record<MidiTrackName, NoteEventDto[]>>
+  >({});
+  const [scoreVersion, setScoreVersion] = useState(0);
+
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("mixer");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [followPlayhead, setFollowPlayhead] = useState(true);
+  const [monitorMode, setMonitorMode] = useState<MonitorMode>("stems");
+  const [blendRatio, setBlendRatio] = useState(50);
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [durationSeconds, setDurationSeconds] = useState(0);
-  const [loopEnabled, setLoopEnabled] = useState(false);
-  const [loopStart, setLoopStart] = useState<number | null>(null);
-  const [loopEnd, setLoopEnd] = useState<number | null>(null);
+
+  const [clockMs, setClockMs] = useState(() => Date.now());
+  const [jobEtaSyncMs, setJobEtaSyncMs] = useState(() => Date.now());
+  const [midiEtaSyncMs, setMidiEtaSyncMs] = useState(() => Date.now());
+
+  const refreshLibrary = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLibraryLoading(true);
+    }
+    try {
+      const resp = await fetchLibrary();
+      setLibraryItems(resp.tracks);
+      setLibrarySyncedAtMs(Date.now());
+    } catch {
+      // ignore background library refresh failure
+    } finally {
+      if (!silent) {
+        setLibraryLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
+      midiSynth.dispose();
       mixerEngine.dispose();
     };
-  }, [mixerEngine]);
+  }, [midiSynth, mixerEngine]);
 
   useEffect(() => {
     let active = true;
     fetchHealth()
       .then(() => {
-        if (active) {
-          setHealthStatus("ok");
-          setHealthError(null);
-        }
+        if (active) setBackendOffline(false);
       })
-      .catch((err: unknown) => {
-        if (active) {
-          setHealthStatus("error");
-          setHealthError(err instanceof Error ? err.message : String(err));
-        }
+      .catch(() => {
+        if (active) setBackendOffline(true);
       });
 
     fetchEngines()
@@ -147,76 +244,260 @@ export function App() {
         if (active) setEngines(list);
       })
       .catch(() => {
-        // Health check already surfaces backend connection status
+        // Health check surfaces backend availability
       });
+
+    fetchMidiEngines()
+      .then((list) => {
+        if (active) setMidiEngines(list);
+      })
+      .catch(() => {
+        // Health check surfaces backend availability
+      });
+
+    void refreshLibrary();
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshLibrary]);
+
+  useEffect(() => {
+    setJobEtaSyncMs(Date.now());
+  }, [job?.job_id, job?.updated_at, job?.eta_seconds]);
+
+  useEffect(() => {
+    setMidiEtaSyncMs(Date.now());
+  }, [midiJob?.job_id, midiJob?.updated_at, midiJob?.eta_seconds]);
+
+  const hasActiveQueueInLibrary = useMemo(
+    () =>
+      libraryItems.some(
+        (item) =>
+          item.active_job_status === "running" ||
+          item.active_job_status === "queued",
+      ),
+    [libraryItems],
+  );
+
+  const activeLibraryJobCount = useMemo(() => {
+    const activeShas = new Set<string>();
+    for (const item of libraryItems) {
+      if (
+        item.active_job_status === "running" ||
+        item.active_job_status === "queued"
+      ) {
+        activeShas.add(item.sha256);
+      }
+    }
+    if (job && (job.status === "running" || job.status === "queued")) {
+      activeShas.add(job.sha256);
+    }
+    if (
+      midiJob &&
+      (midiJob.status === "running" || midiJob.status === "queued")
+    ) {
+      activeShas.add(midiJob.sha256);
+    }
+    return activeShas.size;
+  }, [job, libraryItems, midiJob]);
+
+  useEffect(() => {
+    const active =
+      activeLibraryJobCount > 0 ||
+      job?.status === "queued" ||
+      job?.status === "running" ||
+      midiJob?.status === "queued" ||
+      midiJob?.status === "running";
+    if (!active) return;
+    setClockMs(Date.now());
+    const id = window.setInterval(() => setClockMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeLibraryJobCount, job?.status, midiJob?.status]);
+
+  // Poll Library every 1.5s while the drawer is open or any track has an active/queued job
+  useEffect(() => {
+    const shouldPoll =
+      libraryDrawerOpen ||
+      hasActiveQueueInLibrary ||
+      job?.status === "queued" ||
+      job?.status === "running" ||
+      midiJob?.status === "queued" ||
+      midiJob?.status === "running";
+    if (!shouldPoll) return;
+    const id = window.setInterval(() => {
+      void refreshLibrary(true);
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [
+    hasActiveQueueInLibrary,
+    job?.status,
+    libraryDrawerOpen,
+    midiJob?.status,
+    refreshLibrary,
+  ]);
+
+  // Fetch official album cover & LRCLIB synced lyrics in background whenever upload changes
+  useEffect(() => {
+    if (!upload) {
+      setEnrichment(null);
+      setEnrichmentLoading(false);
+      return;
+    }
+    if (prefetchedEnrichmentShaRef.current === upload.sha256) {
+      prefetchedEnrichmentShaRef.current = null;
+      setEnrichmentLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setEnrichmentLoading(true);
+    fetchTrackEnrichment(upload.sha256)
+      .then((data) => {
+        if (!cancelled) {
+          setEnrichment(data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setEnrichment(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setEnrichmentLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [upload]);
 
   // Poll stem separation job
   useEffect(() => {
-    if (!job || (job.status !== "queued" && job.status !== "running")) {
+    const jobId = job?.job_id;
+    const jobStatus = job?.status;
+    if (!jobId || (jobStatus !== "queued" && jobStatus !== "running")) {
       return;
     }
-    const timer = window.setInterval(() => {
-      fetchJob(job.job_id)
-        .then((latest) => setJob(latest))
+    let cancelled = false;
+    let consecutiveFailures = 0;
+    const poll = () => {
+      fetchJob(jobId)
+        .then((latest) => {
+          if (cancelled) return;
+          consecutiveFailures = 0;
+          setJob(latest);
+        })
         .catch((err: unknown) => {
-          setJob((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  status: "failed",
-                  error: err instanceof Error ? err.message : String(err),
-                }
-              : prev,
-          );
+          if (cancelled) return;
+          consecutiveFailures += 1;
+          if (consecutiveFailures >= 3) {
+            setJob((prev) =>
+              prev && prev.job_id === jobId
+                ? {
+                    ...prev,
+                    status: "failed",
+                    error: err instanceof Error ? err.message : String(err),
+                  }
+                : prev,
+            );
+          }
         });
-    }, 300);
-    return () => window.clearInterval(timer);
-  }, [job]);
+    };
+    const timer = window.setInterval(poll, 350);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [job?.job_id, job?.status]);
 
   // Poll MIDI transcription job
   useEffect(() => {
+    const midiJobId = midiJob?.job_id;
+    const midiJobStatus = midiJob?.status;
     if (
-      !midiJob ||
-      (midiJob.status !== "queued" && midiJob.status !== "running")
+      !midiJobId ||
+      (midiJobStatus !== "queued" && midiJobStatus !== "running")
     ) {
       return;
     }
-    const timer = window.setInterval(() => {
-      fetchJob(midiJob.job_id)
-        .then((latest) => setMidiJob(latest))
+    let cancelled = false;
+    let consecutiveFailures = 0;
+    const poll = () => {
+      fetchJob(midiJobId)
+        .then((latest) => {
+          if (cancelled) return;
+          consecutiveFailures = 0;
+          setMidiJob(latest);
+        })
         .catch((err: unknown) => {
-          setMidiJob((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  status: "failed",
-                  error: err instanceof Error ? err.message : String(err),
-                }
-              : prev,
-          );
+          if (cancelled) return;
+          consecutiveFailures += 1;
+          if (consecutiveFailures >= 3) {
+            setMidiJob((prev) =>
+              prev && prev.job_id === midiJobId
+                ? {
+                    ...prev,
+                    status: "failed",
+                    error: err instanceof Error ? err.message : String(err),
+                  }
+                : prev,
+            );
+          }
         });
-    }, 300);
-    return () => window.clearInterval(timer);
-  }, [midiJob]);
+    };
+    const timer = window.setInterval(poll, 350);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [midiJob?.job_id, midiJob?.status]);
 
-  // Capture MIDI result on completion
+  // Capture MIDI result and load notes.json on completion
   useEffect(() => {
     if (
-      midiJob &&
-      midiJob.status === "succeeded" &&
-      midiJob.job_type === "transcribe_midi" &&
-      isMidiResult(midiJob.result)
+      !midiJob ||
+      midiJob.status !== "succeeded" ||
+      midiJob.job_type !== "transcribe_midi" ||
+      !isMidiResult(midiJob.result)
     ) {
-      setMidiResult(midiJob.result);
+      return;
     }
-  }, [midiJob]);
 
-  // Load separated stems into WebAudio mixer when job succeeds
+    const res = midiJob.result;
+    const finishedJobId = midiJob.job_id;
+    setMidiResult(res);
+    setCompletedMidiJobId(finishedJobId);
+
+    const trackList = res.tracks.map((t) => t.track);
+    if (trackList.length > 0 && !trackList.includes(activeMidiTrack)) {
+      setActiveMidiTrack(trackList[0]);
+    }
+
+    let cancelled = false;
+    fetchMidiNotes(finishedJobId)
+      .then((notesPayload) => {
+        if (!cancelled) {
+          setMidiNotesMap(notesPayload.tracks);
+          setScoreVersion((v) => v + 1);
+          void refreshLibrary();
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setMidiError(err instanceof Error ? err.message : String(err));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [midiJob?.job_id, midiJob?.status]);
+
+  // When separation succeeds: upgrade audio smoothly preserving playback position, match RMS, and auto-start fast MIDI
   useEffect(() => {
     if (
       !job ||
@@ -231,17 +512,12 @@ export function App() {
     let cancelled = false;
 
     setSeparation(result);
-    setMidiOptions((prev) => ({ ...prev, engine: result.engine }));
-    setMixerReady(false);
+    setMidiOptions((prev) => ({ ...prev, separation_engine: result.engine }));
     setStemsLoading(true);
     setMixerError(null);
-    setIsPlaying(false);
-    setLoopEnabled(false);
-    setLoopStart(null);
-    setLoopEnd(null);
 
     mixerEngine
-      .loadStems(result.stems, (loaded, total) => {
+      .upgradeToStems(result.stems, (loaded, total) => {
         if (!cancelled) {
           setStemsLoadProgress({ loaded, total });
         }
@@ -250,7 +526,10 @@ export function App() {
         if (cancelled) return;
         setDurationSeconds(decodedDuration);
         setMixerReady(true);
-        mixerEngine.updateTrackMix(tracks);
+        setIsPlaying(mixerEngine.isPlaying());
+        mixerEngine.updateTrackMix(tracksRef.current);
+        midiSynth.setReferenceRms(mixerEngine.getMeasuredRms());
+        void refreshLibrary();
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -264,74 +543,349 @@ export function App() {
         }
       });
 
+    // Progressive One-Shot: automatically launch MIDI & Score generation in background
+    const autoKey = `${result.sha256}:${result.engine}`;
+    if (autoMidiKeyRef.current !== autoKey) {
+      autoMidiKeyRef.current = autoKey;
+      setMidiSubmitting(true);
+      setMidiError(null);
+      createJob({
+        sha256: result.sha256,
+        job_type: "transcribe_midi",
+        force: false,
+        options: {
+          ...midiOptionsRef.current,
+          separation_engine: result.engine,
+        },
+      })
+        .then((created) => {
+          if (cancelled) return;
+          setMidiJob(created);
+          if (created.status === "succeeded" && isMidiResult(created.result)) {
+            setMidiResult(created.result);
+          }
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          setMidiError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setMidiSubmitting(false);
+          }
+        });
+    }
+
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job?.job_id, job?.status]);
 
+  // Unify left stem mixer Mute/Solo/Volume with both StemMixerEngine & MidiSynthEngine
   useEffect(() => {
     mixerEngine.updateTrackMix(tracks);
-  }, [mixerEngine, tracks]);
+    midiSynth.setStemMix(tracks);
+  }, [midiSynth, mixerEngine, tracks]);
 
   useEffect(() => {
-    if (!isPlaying) return;
-    const id = window.setInterval(() => {
-      if (!mixerEngine.isPlaying()) {
-        setIsPlaying(false);
-      }
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [isPlaying, mixerEngine]);
+    midiSynth.setMonitorMode(monitorMode);
+  }, [midiSynth, monitorMode]);
 
-  const handleUploadFile = async (file: File) => {
+  useEffect(() => {
+    midiSynth.setBlendRatio(blendRatio);
+  }, [blendRatio, midiSynth]);
+
+  useEffect(() => {
+    midiSynth.setNotesMap(midiNotesMap);
+  }, [midiNotesMap, midiSynth]);
+
+  useEffect(() => {
+    if (isPlaying) {
+      midiSynth.startSync();
+      const id = window.setInterval(() => {
+        if (!mixerEngine.isPlaying()) {
+          setIsPlaying(false);
+        }
+      }, 200);
+      return () => {
+        window.clearInterval(id);
+        midiSynth.stopSync();
+      };
+    }
+    midiSynth.stopSync();
+    return undefined;
+  }, [isPlaying, midiSynth, mixerEngine]);
+
+  const startSeparationForSha = useCallback(
+    async (sha256: string, engine: SeparationEngineId, force: boolean) => {
+      setUploadError(null);
+      setSeparation(null);
+      setMidiJob(null);
+      setCompletedMidiJobId(null);
+      setMidiResult(null);
+      setMidiError(null);
+      setMidiNotesMap({});
+      autoMidiKeyRef.current = "";
+      setMonitorMode("stems");
+
+      try {
+        const created = await createJob({
+          sha256,
+          job_type: "separate_stems",
+          force,
+          options: { engine },
+        });
+        setJob(created);
+        void refreshLibrary(true);
+      } catch (err: unknown) {
+        setUploadError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [refreshLibrary],
+  );
+
+  const resetTrackSession = useCallback(() => {
+    sessionSeqRef.current += 1;
     mixerEngine.pause();
+    midiSynth.stopSync();
     setIsPlaying(false);
-    setUploading(true);
     setUploadError(null);
+    setUpload(null);
+    setEnrichment(null);
     setJob(null);
     setSeparation(null);
     setMixerReady(false);
     setMixerError(null);
     setMidiJob(null);
+    setCompletedMidiJobId(null);
     setMidiResult(null);
     setMidiError(null);
-    setLoopEnabled(false);
-    setLoopStart(null);
-    setLoopEnd(null);
+    setMidiNotesMap({});
+    setMidiOptions(createDefaultMidiOptions(selectedEngine));
+    autoMidiKeyRef.current = "";
+    setMonitorMode("stems");
+    setBlendRatio(50);
+    setActiveTab("mixer");
+    setFollowPlayhead(true);
     setTracks(createDefaultTracks());
+    return sessionSeqRef.current;
+  }, [midiSynth, mixerEngine, selectedEngine]);
 
+  const loadOriginalPreview = useCallback(
+    (sha256: string, seq: number) => {
+      void mixerEngine
+        .loadOriginalAudio(getOriginalAudioUrl(sha256))
+        .then((decodedDuration) => {
+          if (sessionSeqRef.current !== seq || mixerEngine.hasSeparatedStems()) {
+            return;
+          }
+          setDurationSeconds(decodedDuration);
+          setMixerReady(true);
+          midiSynth.setReferenceRms(mixerEngine.getMeasuredRms());
+        })
+        .catch((err: unknown) => {
+          if (sessionSeqRef.current !== seq) return;
+          setMixerError(
+            err instanceof Error ? err.message : messages.mixer.decodeError,
+          );
+        });
+    },
+    [messages.mixer.decodeError, midiSynth, mixerEngine],
+  );
+
+  const handleUploadFile = async (file: File) => {
+    const seq = resetTrackSession();
+    setUploading(true);
     try {
       const result = await uploadAudioFile(file);
       setUpload(result);
       setDurationSeconds(result.metadata.duration_seconds);
+      setUploading(false);
+      loadOriginalPreview(result.sha256, seq);
+      await startSeparationForSha(result.sha256, selectedEngine, false);
     } catch (err: unknown) {
       setUploadError(err instanceof Error ? err.message : String(err));
-    } finally {
       setUploading(false);
     }
   };
 
-  const handleRunSeparation = async (force: boolean) => {
-    if (!upload) return;
-    mixerEngine.pause();
-    setIsPlaying(false);
-    setJobSubmitting(true);
-    setUploadError(null);
-    setMidiJob(null);
-    setMidiResult(null);
+  const handleImportCatalogTrack = async (req: CatalogImportRequest) => {
+    const seq = resetTrackSession();
+    setImportingTrack(req);
     try {
-      const created = await createJob({
-        sha256: upload.sha256,
-        job_type: "separate_stems",
-        force,
-        options: { engine: selectedEngine },
-      });
-      setJob(created);
+      const result = await importCatalogTrack(req);
+      setUpload(result);
+      setDurationSeconds(result.metadata.duration_seconds);
+      setImportingTrack(null);
+      loadOriginalPreview(result.sha256, seq);
+      await startSeparationForSha(result.sha256, selectedEngine, false);
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error ? err.message : messages.catalog.importFailed,
+      );
+      setImportingTrack(null);
+    }
+  };
+
+  const handleOpenLibraryTrack = async (sha256: string) => {
+    const seq = resetTrackSession();
+    setLibraryDrawerOpen(false);
+    setOpeningLibrarySha(sha256);
+    try {
+      const opened = await openLibraryTrack(sha256);
+      if (sessionSeqRef.current !== seq) return;
+
+      if (opened.enrichment) {
+        prefetchedEnrichmentShaRef.current = opened.upload.sha256;
+        setEnrichment(opened.enrichment);
+      }
+      setUpload(opened.upload);
+      setDurationSeconds(opened.upload.metadata.duration_seconds);
+
+      if (opened.separation) {
+        const sep = opened.separation;
+        setSeparation(sep);
+        setSelectedEngine(sep.engine);
+        setMidiOptions((prev) => ({
+          ...prev,
+          separation_engine: sep.engine,
+        }));
+        setStemsLoading(true);
+        setMixerError(null);
+
+        mixerEngine
+          .loadStems(sep.stems, (loaded, total) => {
+            if (sessionSeqRef.current === seq) {
+              setStemsLoadProgress({ loaded, total });
+            }
+          })
+          .then((decodedDuration) => {
+            if (sessionSeqRef.current !== seq) return;
+            setDurationSeconds(decodedDuration);
+            setMixerReady(true);
+            mixerEngine.updateTrackMix(tracksRef.current);
+            midiSynth.setReferenceRms(mixerEngine.getMeasuredRms());
+          })
+          .catch((err: unknown) => {
+            if (sessionSeqRef.current !== seq) return;
+            setMixerError(
+              err instanceof Error ? err.message : messages.mixer.decodeError,
+            );
+          })
+          .finally(() => {
+            if (sessionSeqRef.current === seq) {
+              setStemsLoading(false);
+            }
+          });
+
+        if (opened.midi_result && opened.midi_job_id) {
+          autoMidiKeyRef.current = `${opened.upload.sha256}:${sep.engine}`;
+          setMidiResult(opened.midi_result);
+          setCompletedMidiJobId(opened.midi_job_id);
+          const trackList = opened.midi_result.tracks.map((t) => t.track);
+          if (trackList.length > 0 && !trackList.includes(activeMidiTrack)) {
+            setActiveMidiTrack(trackList[0]);
+          }
+          fetchMidiNotes(opened.midi_job_id)
+            .then((notesPayload) => {
+              if (sessionSeqRef.current !== seq) return;
+              setMidiNotesMap(notesPayload.tracks);
+              setScoreVersion((v) => v + 1);
+            })
+            .catch((err: unknown) => {
+              if (sessionSeqRef.current !== seq) return;
+              setMidiError(err instanceof Error ? err.message : String(err));
+            });
+        } else if (opened.active_midi_job) {
+          autoMidiKeyRef.current = `${opened.upload.sha256}:${sep.engine}`;
+          setMidiJob(opened.active_midi_job);
+        } else {
+          // Stems ready, generate Dettato HD MIDI automatically in background
+          autoMidiKeyRef.current = `${opened.upload.sha256}:${sep.engine}`;
+          const opts = createDefaultMidiOptions(sep.engine);
+          setMidiOptions(opts);
+          setMidiSubmitting(true);
+          setMidiError(null);
+          createJob({
+            sha256: opened.upload.sha256,
+            job_type: "transcribe_midi",
+            force: false,
+            options: { ...opts },
+          })
+            .then((created) => {
+              if (sessionSeqRef.current !== seq) return;
+              setMidiJob(created);
+              if (created.status === "succeeded" && isMidiResult(created.result)) {
+                setMidiResult(created.result);
+              }
+              void refreshLibrary(true);
+            })
+            .catch((err: unknown) => {
+              if (sessionSeqRef.current !== seq) return;
+              setMidiError(err instanceof Error ? err.message : String(err));
+            })
+            .finally(() => {
+              if (sessionSeqRef.current === seq) {
+                setMidiSubmitting(false);
+              }
+            });
+        }
+      } else {
+        loadOriginalPreview(opened.upload.sha256, seq);
+        if (opened.active_separation_job) {
+          setJob(opened.active_separation_job);
+        } else {
+          await startSeparationForSha(opened.upload.sha256, selectedEngine, false);
+        }
+      }
     } catch (err: unknown) {
       setUploadError(err instanceof Error ? err.message : String(err));
     } finally {
-      setJobSubmitting(false);
+      setOpeningLibrarySha(null);
+    }
+  };
+
+  const handleDeleteLibraryTrack = async (sha256: string) => {
+    setDeletingLibrarySha(sha256);
+    try {
+      await deleteLibraryTrack(sha256);
+      setLibraryItems((prev) => prev.filter((item) => item.sha256 !== sha256));
+      if (upload?.sha256 === sha256) {
+        resetTrackSession();
+      }
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeletingLibrarySha(null);
+    }
+  };
+
+  const handleCancelLibraryJob = async (jobId: string) => {
+    setBusyLibraryJobId(jobId);
+    try {
+      const updated = await cancelJob(jobId);
+      setJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
+      setMidiJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
+      await refreshLibrary(true);
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyLibraryJobId(null);
+    }
+  };
+
+  const handlePrioritizeLibraryJob = async (jobId: string) => {
+    setBusyLibraryJobId(jobId);
+    try {
+      const updated = await prioritizeJob(jobId);
+      setJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
+      setMidiJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
+      await refreshLibrary(true);
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyLibraryJobId(null);
     }
   };
 
@@ -346,19 +900,71 @@ export function App() {
         force,
         options: {
           ...midiOptions,
-          engine: separation.engine,
+          separation_engine: separation.engine,
         },
       });
       setMidiJob(created);
       if (created.status === "succeeded" && isMidiResult(created.result)) {
         setMidiResult(created.result);
       }
+      void refreshLibrary(true);
     } catch (err: unknown) {
       setMidiError(err instanceof Error ? err.message : String(err));
     } finally {
       setMidiSubmitting(false);
     }
   };
+
+  const handleUpgradeMidiHd = async () => {
+    if (!upload || !separation) return;
+    const nextOptions: MidiCleanOptions = {
+      ...midiOptions,
+      midi_engine: "dettato",
+      separation_engine: separation.engine,
+    };
+    setMidiOptions(nextOptions);
+    setMidiSubmitting(true);
+    setMidiError(null);
+    try {
+      const created = await createJob({
+        sha256: upload.sha256,
+        job_type: "transcribe_midi",
+        force: false,
+        options: { ...nextOptions },
+      });
+      setMidiJob(created);
+      if (created.status === "succeeded" && isMidiResult(created.result)) {
+        setMidiResult(created.result);
+      }
+      void refreshLibrary(true);
+    } catch (err: unknown) {
+      setMidiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMidiSubmitting(false);
+    }
+  };
+
+  const handleDraftChange = useCallback(
+    (draft: Partial<Record<MidiTrackName, NoteEventDto[]>>) => {
+      midiSynth.setNotesMap(draft);
+    },
+    [midiSynth],
+  );
+
+  const handleNotesSaved = useCallback(
+    (
+      nextTracks: Partial<Record<MidiTrackName, NoteEventDto[]>>,
+      patchResp: MidiNotesPatchResponse,
+    ) => {
+      setMidiNotesMap(nextTracks);
+      midiSynth.setNotesMap(nextTracks);
+      setMidiResult((prev) =>
+        prev ? { ...prev, tracks: patchResp.tracks } : prev,
+      );
+      setScoreVersion((v) => v + 1);
+    },
+    [midiSynth],
+  );
 
   const handleUpdateTrack = useCallback(
     (stem: StemName, patch: Partial<TrackMixSetting>) => {
@@ -417,143 +1023,496 @@ export function App() {
     }
   };
 
-  const handleTogglePlay = async () => {
+  const handleTogglePlay = useCallback(async () => {
     if (!mixerReady) return;
     if (mixerEngine.isPlaying()) {
       mixerEngine.pause();
       setIsPlaying(false);
     } else {
+      setFollowPlayhead(true);
       await mixerEngine.play();
       setIsPlaying(true);
     }
-  };
+  }, [mixerEngine, mixerReady]);
 
   const handleReturnToStart = async () => {
     if (!mixerReady) return;
-    const target = loopEnabled && loopStart !== null ? loopStart : 0;
-    await mixerEngine.seek(target);
+    midiSynth.notifySeek(0);
+    await mixerEngine.seek(0);
   };
 
-  const handleSeek = async (seconds: number) => {
-    if (!mixerReady) return;
-    await mixerEngine.seek(seconds);
-  };
+  const handleSeek = useCallback(
+    async (seconds: number) => {
+      if (!mixerReady) return;
+      midiSynth.notifySeek(seconds);
+      await mixerEngine.seek(seconds);
+    },
+    [midiSynth, mixerEngine, mixerReady],
+  );
 
-  const handleSetA = async () => {
-    const pos = mixerEngine.getCurrentTime();
-    let nextEnd = loopEnd;
-    if (nextEnd !== null && nextEnd <= pos + 0.05) {
-      nextEnd = null;
-    }
-    const nextEnabled = nextEnd !== null ? loopEnabled : false;
-    setLoopStart(pos);
-    setLoopEnd(nextEnd);
-    setLoopEnabled(nextEnabled);
-    await mixerEngine.setLoop(nextEnabled, pos, nextEnd);
-  };
+  // Global DAW shortcuts: Space (Play/Pause), F (Follow toggle), 1-6 (Stem Solo toggle)
+  useEffect(() => {
+    const onGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
 
-  const handleSetB = async () => {
-    const pos = mixerEngine.getCurrentTime();
-    const startVal =
-      loopStart !== null && loopStart < pos - 0.05 ? loopStart : 0;
-    const nextEnabled = pos > startVal + 0.05;
-    setLoopStart(startVal);
-    setLoopEnd(pos);
-    setLoopEnabled(nextEnabled);
-    await mixerEngine.setLoop(nextEnabled, startVal, pos);
-  };
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
 
-  const handleToggleLoop = async () => {
-    if (loopStart === null || loopEnd === null || loopEnd <= loopStart) return;
-    const next = !loopEnabled;
-    setLoopEnabled(next);
-    await mixerEngine.setLoop(next, loopStart, loopEnd);
-  };
+      if (event.code === "Space" && upload !== null && mixerReady) {
+        event.preventDefault();
+        void handleTogglePlay();
+        return;
+      }
 
-  const handleClearLoop = async () => {
-    setLoopEnabled(false);
-    setLoopStart(null);
-    setLoopEnd(null);
-    await mixerEngine.setLoop(false, null, null);
+      if (event.code === "KeyF" && !event.shiftKey && upload !== null) {
+        event.preventDefault();
+        setFollowPlayhead((prev) => !prev);
+        return;
+      }
+
+      if (separation !== null && !event.shiftKey) {
+        const digitMatch = /^Digit([1-6])$/.exec(event.code);
+        if (digitMatch) {
+          event.preventDefault();
+          const stemIdx = Number(digitMatch[1]) - 1;
+          const stem = STEM_NAMES[stemIdx];
+          if (stem) {
+            setTracks((prev) => ({
+              ...prev,
+              [stem]: { ...prev[stem], solo: !prev[stem].solo },
+            }));
+          }
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onGlobalKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onGlobalKeyDown, { capture: true });
+  }, [handleTogglePlay, mixerReady, separation, upload]);
+
+  const availableMidiTracks = useMemo(
+    () => (midiResult ? midiResult.tracks.map((t) => t.track) : []),
+    [midiResult],
+  );
+
+  const formatEtaText = useCallback(
+    (targetJob: JobRecord | null, syncedAtMs: number): string | null => {
+      if (
+        !targetJob ||
+        (targetJob.status !== "queued" && targetJob.status !== "running")
+      ) {
+        return null;
+      }
+      const eta = targetJob.eta_seconds;
+      if (
+        eta === null ||
+        eta === undefined ||
+        !Number.isFinite(eta) ||
+        eta <= 0
+      ) {
+        return null;
+      }
+      const driftSec = Math.max(0, (clockMs - syncedAtMs) / 1000);
+      const rounded = Math.max(1, Math.round(eta - driftSec));
+      if (rounded < 60) {
+        return format(messages.workspace.etaSeconds, { sec: rounded });
+      }
+      const mins = Math.floor(rounded / 60);
+      const secs = rounded % 60;
+      return format(messages.workspace.etaMinutesSeconds, {
+        min: mins,
+        sec: secs,
+      });
+    },
+    [
+      clockMs,
+      format,
+      messages.workspace.etaMinutesSeconds,
+      messages.workspace.etaSeconds,
+    ],
+  );
+
+  const isStudioMode = upload !== null;
+  const isMidiRunning =
+    midiSubmitting ||
+    midiJob?.status === "queued" ||
+    midiJob?.status === "running";
+  const separationEtaText = formatEtaText(job, jobEtaSyncMs);
+  const separationError =
+    job?.status === "failed"
+      ? job.error || messages.upload.jobFailedFallback
+      : uploadError;
+  const midiEtaText = formatEtaText(midiJob, midiEtaSyncMs);
+  const isHdMidi = midiResult?.midi_engine === "dettato";
+  const upgradingHd = isMidiRunning && midiOptions.midi_engine === "dettato";
+
+  const sidebarTrackTitle =
+    enrichment?.title ||
+    (upload ? upload.filename.replace(/\.[^/.]+$/, "") : undefined);
+
+  const workspaceTabs: Array<{ id: WorkspaceTab; label: string }> = [
+    { id: "mixer", label: messages.workspace.tabMixer },
+    { id: "score", label: messages.workspace.tabScore },
+    { id: "pianoroll", label: messages.workspace.tabPianoRoll },
+    { id: "split", label: messages.workspace.tabSplit },
+    { id: "lyrics", label: messages.lyrics.tabLabel },
+    { id: "midi", label: messages.workspace.tabMidi },
+  ];
+
+  const renderMidiPreparingState = () => {
+    const activePrepJob = midiJob ?? (separation === null ? job : null);
+    const activePrepEta = midiJob ? midiEtaText : separationEtaText;
+    return (
+      <div className="surface-card surface-card--fill midi-empty-state">
+        <div className="midi-empty-inner">
+          <div className="dropzone-icon">
+            <Music size={18} strokeWidth={1.5} />
+          </div>
+          <h3 className="midi-empty-title">
+            {messages.workspace.midiPreparingTitle}
+          </h3>
+          <p className="midi-empty-hint">
+            {messages.workspace.midiPreparingHint}
+          </p>
+
+          {activePrepJob && activePrepJob.status !== "failed" && (
+            <div className="job-panel midi-empty-progress">
+              <div className="progress-track">
+                <div
+                  className="progress-fill"
+                  style={{
+                    width: `${Math.min(100, Math.max(4, activePrepJob.progress))}%`,
+                  }}
+                />
+              </div>
+              <div className="landing-progress-foot">
+                <span>
+                  {(messages.stages as Record<string, string>)[
+                    activePrepJob.stage
+                  ] ?? activePrepJob.stage}
+                </span>
+                <span className="mono-num">
+                  {activePrepEta ? `${activePrepEta} · ` : ""}
+                  {activePrepJob.progress.toFixed(0)}%
+                </span>
+              </div>
+            </div>
+          )}
+
+          {midiJob?.status === "failed" && (
+            <div
+              className="alert-error"
+              role="alert"
+              style={{ width: "100%", textAlign: "left" }}
+            >
+              <strong>{midiJob.error || messages.midi.jobFailedFallback}</strong>
+              <div style={{ marginTop: "6px" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={isMidiRunning}
+                  onClick={() => handleRunMidi(true)}
+                >
+                  <RefreshCw size={13} strokeWidth={1.5} />
+                  {messages.workspace.retryMidiCta}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {midiError && (
+            <div className="alert-error" role="alert">
+              <span>{midiError}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   };
 
   return (
-    <div className="app-shell">
+    <div
+      className={
+        isStudioMode
+          ? "app-shell app-shell--studio"
+          : "app-shell app-shell--landing"
+      }
+    >
       <FloatingHeader
-        healthStatus={healthStatus}
-        healthError={healthError}
         upload={upload}
         separation={separation}
+        enrichment={enrichment}
+        onOpenNewSong={upload ? () => setOpenTrackModalOpen(true) : undefined}
+        onOpenLibrary={() => {
+          setLibraryDrawerOpen(true);
+          void refreshLibrary(true);
+        }}
+        libraryCount={libraryItems.length}
+        activeJobCount={activeLibraryJobCount}
+        libraryOpen={libraryDrawerOpen}
+        studioMode={isStudioMode}
       />
 
-      <main className="main-canvas">
-        <UploadZone
-          upload={upload}
-          uploading={uploading}
-          uploadError={uploadError}
-          engines={engines}
-          selectedEngine={selectedEngine}
-          onSelectEngine={setSelectedEngine}
-          job={job}
-          jobSubmitting={jobSubmitting}
-          onUploadFile={handleUploadFile}
-          onRunSeparation={handleRunSeparation}
-        />
-
-        <StemMixer
-          sha256={upload?.sha256 ?? null}
-          engine={separation?.engine ?? selectedEngine}
-          separation={separation}
-          mixerReady={mixerReady}
-          stemsLoading={stemsLoading}
-          stemsLoadProgress={stemsLoadProgress}
-          mixerError={mixerError}
-          exportingFormat={exportingFormat}
-          tracks={tracks}
-          durationSeconds={durationSeconds}
-          loopEnabled={loopEnabled}
-          loopStart={loopStart}
-          loopEnd={loopEnd}
-          mixerEngine={mixerEngine}
-          onUpdateTrack={handleUpdateTrack}
-          onApplyPreset={handleApplyPreset}
-          onExportMix={handleExportMix}
-          onSeek={handleSeek}
-        />
-
-        <MidiPanel
-          sha256={upload?.sha256 ?? null}
-          separationEngine={separation?.engine ?? selectedEngine}
-          hasSeparatedStems={separation !== null}
-          keyLabel={separation?.key_label ?? null}
-          options={midiOptions}
-          onChangeOptions={(patch) =>
-            setMidiOptions((prev) => ({ ...prev, ...patch }))
-          }
-          midiJob={midiJob}
-          midiSubmitting={midiSubmitting}
-          midiResult={midiResult}
-          midiError={midiError}
-          onRunMidi={handleRunMidi}
-        />
-      </main>
-
-      <FloatingTransportBar
-        ready={mixerReady}
-        isPlaying={isPlaying}
-        durationSeconds={durationSeconds}
-        loopEnabled={loopEnabled}
-        loopStart={loopStart}
-        loopEnd={loopEnd}
-        mixerEngine={mixerEngine}
-        onTogglePlay={handleTogglePlay}
-        onReturnToStart={handleReturnToStart}
-        onSeek={handleSeek}
-        onSetA={handleSetA}
-        onSetB={handleSetB}
-        onToggleLoop={handleToggleLoop}
-        onClearLoop={handleClearLoop}
+      <LibraryDrawer
+        open={libraryDrawerOpen}
+        onClose={() => setLibraryDrawerOpen(false)}
+        items={libraryItems}
+        loading={libraryLoading}
+        activeSha={upload?.sha256 ?? null}
+        openingSha={openingLibrarySha}
+        deletingSha={deletingLibrarySha}
+        busyJobId={busyLibraryJobId}
+        activeJobCount={activeLibraryJobCount}
+        clockMs={clockMs}
+        syncedAtMs={librarySyncedAtMs}
+        onOpenTrack={handleOpenLibraryTrack}
+        onDeleteTrack={handleDeleteLibraryTrack}
+        onPrioritizeJob={handlePrioritizeLibraryJob}
+        onCancelJob={handleCancelLibraryJob}
       />
+
+      <OpenTrackModal
+        open={openTrackModalOpen}
+        onClose={() => setOpenTrackModalOpen(false)}
+        onUploadFile={handleUploadFile}
+        onImportTrack={handleImportCatalogTrack}
+      />
+
+      {!isStudioMode ? (
+        <main className="landing-canvas">
+          <UploadZone
+            upload={upload}
+            uploading={uploading}
+            importing={importingTrack}
+            uploadError={uploadError}
+            backendOffline={backendOffline}
+            job={job}
+            onUploadFile={handleUploadFile}
+            onImportTrack={handleImportCatalogTrack}
+            onRetrySeparation={() => {}}
+          />
+        </main>
+      ) : (
+        <>
+          <div className="studio-body">
+            <StemSidebar
+              tracks={tracks}
+              collapsed={sidebarCollapsed}
+              onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+              mixerEngine={mixerEngine}
+              mixerReady={mixerReady}
+              stemsReady={separation !== null}
+              separationProgress={job?.progress ?? 0}
+              separationEtaText={separationEtaText}
+              separationError={separationError}
+              onRetrySeparation={() => {
+                if (upload) {
+                  void startSeparationForSha(upload.sha256, selectedEngine, true);
+                }
+              }}
+              exportingFormat={exportingFormat}
+              trackTitle={sidebarTrackTitle}
+              artist={enrichment?.artist}
+              coverUrl={enrichment?.cover_url}
+              bpm={separation?.bpm}
+              keyLabel={separation?.key_label}
+              onUpdateTrack={handleUpdateTrack}
+              onApplyPreset={handleApplyPreset}
+              onExportMix={handleExportMix}
+            />
+
+            <main className="studio-workspace glass-window">
+              <div className="workspace-tabbar">
+                <div
+                  className="workspace-seg-group"
+                  role="tablist"
+                  aria-label="Studio Workspace"
+                >
+                  {workspaceTabs.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === tab.id}
+                      className={`workspace-seg-btn ${
+                        activeTab === tab.id ? "workspace-seg-btn--active" : ""
+                      }`}
+                      onClick={() => setActiveTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <span className="section-caption mono-num workspace-shortcut-hint">
+                  {messages.workspace.shortcutsHint}
+                </span>
+              </div>
+
+              <div className="workspace-content">
+                {activeTab === "mixer" && (
+                  <div className="workspace-scroll-pane">
+                    <StemMixer
+                      sha256={upload?.sha256 ?? null}
+                      engine={separation?.engine ?? selectedEngine}
+                      separation={separation}
+                      separationProgress={job?.progress ?? 0}
+                      separationEtaText={separationEtaText}
+                      separationError={separationError}
+                      onRetrySeparation={() => {
+                        if (upload) {
+                          void startSeparationForSha(upload.sha256, selectedEngine, true);
+                        }
+                      }}
+                      mixerReady={mixerReady}
+                      stemsLoading={stemsLoading}
+                      stemsLoadProgress={stemsLoadProgress}
+                      mixerError={mixerError}
+                      exportingFormat={exportingFormat}
+                      tracks={tracks}
+                      durationSeconds={durationSeconds}
+                      mixerEngine={mixerEngine}
+                      onUpdateTrack={handleUpdateTrack}
+                      onApplyPreset={handleApplyPreset}
+                      onExportMix={handleExportMix}
+                      onSeek={handleSeek}
+                    />
+                  </div>
+                )}
+
+                {activeTab === "lyrics" && (
+                  <div className="workspace-pane">
+                    <LyricsViewer
+                      enrichment={enrichment}
+                      loading={enrichmentLoading}
+                      mixerEngine={mixerEngine}
+                      mixerReady={mixerReady}
+                      onSeek={handleSeek}
+                    />
+                  </div>
+                )}
+
+                {activeTab === "midi" && (
+                  <div className="workspace-scroll-pane">
+                    <MidiPanel
+                      sha256={upload?.sha256 ?? null}
+                      separationEngine={separation?.engine ?? selectedEngine}
+                      engines={engines}
+                      selectedSeparationEngine={selectedEngine}
+                      onSelectSeparationEngine={setSelectedEngine}
+                      onRerunSeparation={() => {
+                        if (upload) {
+                          void startSeparationForSha(
+                            upload.sha256,
+                            selectedEngine,
+                            true,
+                          );
+                        }
+                      }}
+                      hasSeparatedStems={separation !== null}
+                      midiEngines={midiEngines}
+                      options={midiOptions}
+                      onChangeOptions={(patch) =>
+                        setMidiOptions((prev) => ({ ...prev, ...patch }))
+                      }
+                      midiJob={midiJob}
+                      midiSubmitting={midiSubmitting}
+                      midiResult={midiResult}
+                      midiError={midiError}
+                      onRunMidi={handleRunMidi}
+                    />
+                  </div>
+                )}
+
+                {(activeTab === "score" ||
+                  activeTab === "pianoroll" ||
+                  activeTab === "split") &&
+                  (!midiResult || !completedMidiJobId ? (
+                    renderMidiPreparingState()
+                  ) : (
+                    <div className="workspace-split-stage">
+                      {(activeTab === "score" || activeTab === "split") && (
+                        <div className="workspace-pane">
+                          <ScoreTabViewer
+                            jobId={completedMidiJobId}
+                            availableTracks={availableMidiTracks}
+                            activeTrack={activeMidiTrack}
+                            onSelectTrack={setActiveMidiTrack}
+                            scoreVersion={scoreVersion}
+                            mixerEngine={mixerEngine}
+                            mixerReady={mixerReady}
+                            onSeek={handleSeek}
+                            compact={activeTab === "split"}
+                            isHdMidi={isHdMidi}
+                            upgradingHd={upgradingHd}
+                            hdEtaText={midiEtaText}
+                            onUpgradeHd={handleUpgradeMidiHd}
+                          />
+                        </div>
+                      )}
+
+                      {(activeTab === "pianoroll" || activeTab === "split") && (
+                        <div className="workspace-pane">
+                          <PianoRollEditor
+                            jobId={completedMidiJobId}
+                            bpm={midiResult.bpm}
+                            durationSeconds={durationSeconds}
+                            tracksMap={midiNotesMap}
+                            availableTracks={availableMidiTracks}
+                            activeTrack={activeMidiTrack}
+                            onSelectTrack={setActiveMidiTrack}
+                            mixerEngine={mixerEngine}
+                            midiSynth={midiSynth}
+                            mixerReady={mixerReady}
+                            followPlayhead={followPlayhead}
+                            onChangeFollowPlayhead={setFollowPlayhead}
+                            onSeek={handleSeek}
+                            onDraftChange={handleDraftChange}
+                            onSaved={handleNotesSaved}
+                            compact={activeTab === "split"}
+                            isHdMidi={isHdMidi}
+                            upgradingHd={upgradingHd}
+                            hdEtaText={midiEtaText}
+                            onUpgradeHd={handleUpgradeMidiHd}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </main>
+          </div>
+
+          <FloatingTransportBar
+            ready={mixerReady}
+            isPlaying={isPlaying}
+            durationSeconds={durationSeconds}
+            mixerEngine={mixerEngine}
+            monitorMode={monitorMode}
+            blendRatio={blendRatio}
+            hasMidi={midiResult !== null}
+            studioMode={true}
+            onChangeMonitorMode={setMonitorMode}
+            onChangeBlendRatio={setBlendRatio}
+            onTogglePlay={handleTogglePlay}
+            onReturnToStart={handleReturnToStart}
+            onSeek={handleSeek}
+          />
+        </>
+      )}
     </div>
   );
 }
