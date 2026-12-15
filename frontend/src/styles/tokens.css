@@ -22,9 +22,11 @@
   --pastel-tint-border: rgba(125, 211, 252, 0.48);
   --focus-ring: 0 0 0 3px rgba(125, 211, 252, 0.35);
 
-  /* WCAG AA Contrast Typography */
+  /* WCAG AA Contrast & Refined Slate Text Hierarchy */
   --text-primary: #0f172a;
+  --text-brand: #1e293b;
   --text-secondary: #475569;
+  --text-muted: #94a3b8;
 
   /* Pastel Aurora Stems & Accents (Graphic Pastel + Deep Text) */
   --stem-vocals-bar: #5eead4;
@@ -54,8 +56,9 @@
   --status-err-text: #b91c1c;
   --status-err-border: #fecaca;
 
-  /* Typography (CJK + Apple Silicon SF Pro safe stack) */
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Pretendard", "Apple SD Gothic Neo", sans-serif;
+  /* Refined Multi-Script Typography (Display + Latin + KO + JA + Mono) */
+  --font-display: "Plus Jakarta Sans", "Inter", "Pretendard Variable", "Pretendard", "Noto Sans JP", "Hiragino Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-ui: "Inter", "Pretendard Variable", "Pretendard", "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Geometry & Inset Grid */

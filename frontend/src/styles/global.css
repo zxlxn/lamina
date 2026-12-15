@@ -16,13 +16,22 @@ body {
   background-attachment: fixed;
   color: var(--text-primary);
   font-family: var(--font-ui);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 button,
-select {
+input,
+select,
+textarea {
   font-family: inherit;
+}
+
+::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
 }
 
 button {
@@ -99,15 +108,25 @@ a:focus-visible {
 .brand-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
 }
 
+.brand-logo-img {
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
 .brand-title {
-  font-size: 16px;
+  font-family: var(--font-display);
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--text-brand);
 }
 
 .brand-subtitle {
@@ -179,7 +198,7 @@ a:focus-visible {
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background-color: #94a3b8;
+  background-color: var(--text-muted);
   flex-shrink: 0;
 }
 
@@ -219,10 +238,11 @@ a:focus-visible {
 
 .section-title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .section-caption {
@@ -1315,6 +1335,7 @@ a:focus-visible {
 
 .workspace-shortcut-hint {
   font-size: 11px;
+  color: var(--text-muted);
 }
 
 .workspace-content {
@@ -1522,8 +1543,10 @@ a:focus-visible {
 
 .landing-track-title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 16px;
   font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1632,7 +1655,7 @@ a:focus-visible {
 
 .sidebar-cover-placeholder {
   background-color: var(--bg-surface-muted);
-  color: #64748b;
+  color: var(--text-muted);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1640,7 +1663,7 @@ a:focus-visible {
 
 .aurora-placeholder {
   background-color: var(--bg-surface-muted);
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .sidebar-track-meta {
@@ -2667,4 +2690,246 @@ a:focus-visible {
   justify-content: center;
   text-align: center;
   gap: 8px;
+}
+
+/* Desktop Bootstrap Screen */
+.bootstrap-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.bootstrap-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 22px 26px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.bootstrap-top-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.bootstrap-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.bootstrap-brand-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--text-brand);
+}
+
+.bootstrap-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.bootstrap-progress-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bootstrap-status-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bootstrap-status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bootstrap-phase {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.bootstrap-detail {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bootstrap-percent {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.bootstrap-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background-color: var(--border-hairline);
+  overflow: hidden;
+}
+
+.bootstrap-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: #7dd3fc;
+  transition: width 0.18s ease-out;
+}
+
+.bootstrap-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.45;
+}
+
+.bootstrap-error-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--status-err-border);
+  background-color: var(--status-err-bg);
+}
+
+.bootstrap-error-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--status-err-text);
+}
+
+.bootstrap-error-msg {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.bootstrap-log-details {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.bootstrap-log-details summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.bootstrap-log-pre {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  max-height: 150px;
+  overflow: auto;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-hairline);
+  background-color: #ffffff;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.bootstrap-error-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Optional Desktop Update Notification Banner */
+.update-banner {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  z-index: 45;
+  width: min(390px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: var(--radius-floating);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.update-banner-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.update-banner-icon {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.update-banner-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.update-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn--compact {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.update-banner-pct {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.update-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--border-hairline);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: #7dd3fc;
+  transition: width 0.15s ease-out;
 }

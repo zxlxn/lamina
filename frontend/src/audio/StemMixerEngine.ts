@@ -1,3 +1,4 @@
+import { resolveApiUrl } from "../desktop/runtime";
 import { STEM_NAMES, type StemName, type TrackMixSetting } from "../types/api";
 
 export class StemMixerEngine {
@@ -64,7 +65,7 @@ export class StemMixerEngine {
     this.durationSeconds = 0;
 
     const ctx = this.ensureContext();
-    const response = await fetch(url);
+    const response = await fetch(resolveApiUrl(url));
     if (!response.ok) {
       throw new Error(`Failed to fetch original audio: HTTP ${response.status}`);
     }
@@ -96,7 +97,7 @@ export class StemMixerEngine {
       const batch = STEM_NAMES.slice(i, i + 2);
       await Promise.all(
         batch.map(async (stem) => {
-          const response = await fetch(stemUrls[stem]);
+          const response = await fetch(resolveApiUrl(stemUrls[stem]));
           if (!response.ok) {
             throw new Error(
               `Failed to fetch stem '${stem}': HTTP ${response.status}`,

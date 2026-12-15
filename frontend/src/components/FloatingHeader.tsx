@@ -7,6 +7,7 @@ import type {
   TrackEnrichmentResponse,
   UploadResponse,
 } from "../types/api";
+import { resolveApiUrl } from "../desktop/runtime";
 import { QuarterRestLogo } from "./QuarterRestLogo";
 
 interface FloatingHeaderProps {
@@ -53,7 +54,9 @@ export function FloatingHeader({
   const { locale, setLocale, messages } = useI18n();
   const [imgFailed, setImgFailed] = useState(false);
 
-  const coverUrl = enrichment?.cover_url ?? null;
+  const coverUrl = enrichment?.cover_url
+    ? resolveApiUrl(enrichment.cover_url)
+    : null;
   useEffect(() => {
     setImgFailed(false);
   }, [coverUrl]);
@@ -76,7 +79,7 @@ export function FloatingHeader({
         className={`floating-header liquid-glass ${studioMode ? "floating-header--wide" : ""}`}
       >
         <div className="brand-group">
-          <QuarterRestLogo size={26} />
+          <QuarterRestLogo size={30} />
           <span className="brand-title">Lamina</span>
         </div>
 

@@ -8,6 +8,7 @@ import {
   RefreshCw,
   VolumeX,
 } from "lucide-react";
+import { resolveApiUrl } from "../desktop/runtime";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
 import {
@@ -115,11 +116,12 @@ export function StemSidebar({
 }: StemSidebarProps) {
   const { messages } = useI18n();
   const meterRefs = useRef<Partial<Record<StemName, HTMLDivElement | null>>>({});
+  const resolvedCoverUrl = coverUrl ? resolveApiUrl(coverUrl) : null;
   const [coverFailed, setCoverFailed] = useState(false);
 
   useEffect(() => {
     setCoverFailed(false);
-  }, [coverUrl]);
+  }, [resolvedCoverUrl]);
 
   const anySolo = STEM_NAMES.some((stem) => tracks[stem].solo);
   const activeCount = STEM_NAMES.filter((stem) => {
@@ -224,9 +226,9 @@ export function StemSidebar({
 
       {trackTitle && (
         <div className="sidebar-track-card">
-          {coverUrl && !coverFailed ? (
+          {resolvedCoverUrl && !coverFailed ? (
             <img
-              src={coverUrl}
+              src={resolvedCoverUrl}
               alt=""
               className="sidebar-cover-img"
               referrerPolicy="no-referrer"

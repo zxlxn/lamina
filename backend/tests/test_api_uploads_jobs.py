@@ -215,3 +215,34 @@ def test_separate_stems_job_lifecycle_with_mock_engine_and_cache(
     assert cached_body["cached"] is True
     assert cached_body["status"] == "succeeded"
     assert cached_body["stage"] == "cache_hit"
+
+
+def test_cors_allows_tauri_and_dev_origins(client: TestClient) -> None:
+    allowed_origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "tauri://localhost",
+        "http://tauri.localhost",
+        "https://tauri.localhost",
+    ]
+    for origin in allowed_origins:
+        preflight = client.options(
+            "/api/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert preflight.status_code == 200, (origin, preflight.text)
+        assert preflight.headers.get("access-control-allow-origin") == origin
+
+        get_resp = client.get("/api/health", headers={"Origin": origin})
+        assert get_resp.status_code == 200
+        assert get_resp.headers.get("access-control-allow-origin") == origin
+
+    blocked_resp = client.get(
+        "/api/health",
+        headers={"Origin": "https://evil.example"},
+    )
+    assert blocked_resp.status_code == 200
+    assert "access-control-allow-origin" not in blocked_resp.headers

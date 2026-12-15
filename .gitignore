@@ -15,6 +15,9 @@ frontend/dist/
 *.log
 npm-debug.log*
 
+# Rust / Tauri build artifacts
+src-tauri/target/
+
 # Local runtime cache & temporary jobs
 tmp/
 backend/tmp/

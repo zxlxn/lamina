@@ -237,4 +237,27 @@ export interface Messages {
     deleteTooltip: string;
     trackCount: string;
   };
+  bootstrap: {
+    subtitle: string;
+    firstRunHint: string;
+    phasePython: string;
+    phasePytorch: string;
+    phasePackages: string;
+    phaseModel: string;
+    phaseServer: string;
+    phaseReady: string;
+    phaseError: string;
+    errorTitle: string;
+    retryBtn: string;
+    logsSummary: string;
+  };
+  updater: {
+    availableTitle: string;
+    updateBtn: string;
+    laterBtn: string;
+    downloading: string;
+    restarting: string;
+    errorMessage: string;
+    retryBtn: string;
+  };
 }

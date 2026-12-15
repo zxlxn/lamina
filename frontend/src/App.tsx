@@ -26,6 +26,7 @@ import {
 } from "./api/client";
 import { MidiSynthEngine, type MonitorMode } from "./audio/MidiSynthEngine";
 import { StemMixerEngine } from "./audio/StemMixerEngine";
+import { BootstrapScreen } from "./components/BootstrapScreen";
 import { FloatingHeader } from "./components/FloatingHeader";
 import { FloatingTransportBar } from "./components/FloatingTransportBar";
 import { LibraryDrawer } from "./components/LibraryDrawer";
@@ -36,7 +37,17 @@ import { PianoRollEditor } from "./components/PianoRollEditor";
 import { ScoreTabViewer } from "./components/ScoreTabViewer";
 import { StemMixer } from "./components/StemMixer";
 import { StemSidebar } from "./components/StemSidebar";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { UploadZone } from "./components/UploadZone";
+import {
+  invokeGetBackendUrl,
+  invokeGetBootstrapStatus,
+  invokeRetryBootstrap,
+  isTauriRuntime,
+  listenBootstrapProgress,
+  setBackendBaseUrl,
+  type BootstrapProgress,
+} from "./desktop/runtime";
 import { useI18n } from "./i18n/I18nContext";
 import {
   STEM_NAMES,
@@ -126,6 +137,19 @@ export function App() {
   const autoMidiKeyRef = useRef<string>("");
   const sessionSeqRef = useRef(0);
   const prefetchedEnrichmentShaRef = useRef<string | null>(null);
+
+  const [desktopReady, setDesktopReady] = useState<boolean>(
+    () => !isTauriRuntime(),
+  );
+  const [bootstrapProgress, setBootstrapProgress] = useState<BootstrapProgress>({
+    phase: "python",
+    percent: 0,
+    detail: "",
+    log_line: null,
+    backend_url: null,
+    error: null,
+  });
+  const [bootstrapLogs, setBootstrapLogs] = useState<string[]>([]);
 
   const [backendOffline, setBackendOffline] = useState(false);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
@@ -230,6 +254,68 @@ export function App() {
   }, [midiSynth, mixerEngine]);
 
   useEffect(() => {
+    if (!isTauriRuntime()) {
+      return;
+    }
+
+    let cancelled = false;
+    let unlisten: (() => void) | null = null;
+
+    const applyProgress = (p: BootstrapProgress) => {
+      if (cancelled) return;
+      setBootstrapProgress(p);
+      if (p.log_line) {
+        const line = p.log_line;
+        setBootstrapLogs((prev) => {
+          const next = [...prev, line];
+          return next.length > 300 ? next.slice(next.length - 300) : next;
+        });
+      }
+      if (p.phase === "ready" && p.backend_url) {
+        setBackendBaseUrl(p.backend_url);
+        setDesktopReady(true);
+      }
+    };
+
+    void listenBootstrapProgress(applyProgress).then((fn) => {
+      if (cancelled) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
+    });
+
+    void (async () => {
+      try {
+        const [url, status] = await Promise.all([
+          invokeGetBackendUrl(),
+          invokeGetBootstrapStatus(),
+        ]);
+        if (cancelled) return;
+        if (status) {
+          setBootstrapProgress(status.progress);
+          setBootstrapLogs(status.logs);
+        }
+        const resolvedUrl = url ?? status?.progress.backend_url ?? null;
+        if (resolvedUrl && (url || status?.progress.phase === "ready")) {
+          setBackendBaseUrl(resolvedUrl);
+          setDesktopReady(true);
+        }
+      } catch {
+        // Fallback: rely on bootstrap:progress events
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!desktopReady) {
+      return;
+    }
     let active = true;
     fetchHealth()
       .then(() => {
@@ -260,7 +346,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [refreshLibrary]);
+  }, [desktopReady, refreshLibrary]);
 
   useEffect(() => {
     setJobEtaSyncMs(Date.now());
@@ -1243,6 +1329,29 @@ export function App() {
     );
   };
 
+  const handleRetryBootstrap = useCallback(() => {
+    setBootstrapLogs([]);
+    setBootstrapProgress({
+      phase: "python",
+      percent: 0,
+      detail: "",
+      log_line: null,
+      backend_url: null,
+      error: null,
+    });
+    void invokeRetryBootstrap();
+  }, []);
+
+  if (!desktopReady) {
+    return (
+      <BootstrapScreen
+        progress={bootstrapProgress}
+        logs={bootstrapLogs}
+        onRetry={handleRetryBootstrap}
+      />
+    );
+  }
+
   return (
     <div
       className={
@@ -1251,6 +1360,8 @@ export function App() {
           : "app-shell app-shell--landing"
       }
     >
+      <UpdateBanner />
+
       <FloatingHeader
         upload={upload}
         separation={separation}

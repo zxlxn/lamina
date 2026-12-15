@@ -1,7 +1,8 @@
 # Lamina Design Contract (Minimal White Surface + Liquid Glass + Logo Pastel Key Tints)
 1. BRAND IDENTITY:
    - App Name: Lamina
-   - Brand Mark: 순수 플랫 2D 4분쉼표(Quarter Rest) SVG 로고 (#6CE5D6 -> #8EB8F6 -> #AAB6F8 파스텔 오로라 그라데이션 채우기, 3D·그림자 없음). favicon 및 상단 바 로고로 적용.
+   - Brand Mark: 순수 플랫 2D 4분쉼표(Quarter Rest) 투명 PNG 로고 (`frontend/public/lamina-logo.png`, `1024x1024 RGBA`, 4배 슈퍼샘플링, 약 84% 타이트 여백 트리밍, `#2FD9C1 -> #54BEFA -> #8194F8` 파스텔 오로라 그라데이션 채우기, 3D·그림자 없음) 및 동기화된 `frontend/public/favicon.svg`.
+   - 상단 플로팅 헤더 로고 크기 `30px` + 워드마크 `Lamina` (`Plus Jakarta Sans`, `600`, `-0.03em`, `#1E293B`). favicon 및 apple-touch-icon으로 `lamina-logo.png` 연결.
 2. LIQUID GLASS SCOPE (All-Window Floating Liquid Glass):
    - 극도로 은은한 파스텔 배경(#F8FAFC 기본 + #5EEAD4 / #7DD3FC / #A5B4FC 5~6% 방사형 메쉬) 위에 떠 있는 모든 플로팅 스튜디오 창(상단 헤더 · 좌측 스템 사이드바 · 우측 메인 워크스페이스 · 새 곡 모달 · 하단 트랜스포트 바)에 일관된 Apple Liquid Glass 플로팅 스타일을 적용한다.
    - 플로팅 인셋 그리드: 외곽 여백 12px, 패널 간 간격 12px.
@@ -16,7 +17,7 @@
    - 네온 발광(glow) 금지, 다크/사이버펑크 배경 금지, 이모지 아이콘 금지, 과장된 바운스 애니메이션 금지, SVG 왜곡 필터(브라우저 깨짐 원인) 금지, TSX 인라인 backdropFilter 남발 금지(global.css 토큰 클래스만 사용).
 4. COLOR PALETTE & RESTRAINED ACCENTS:
    - 기본 캔버스: #F8FAFC + 5~6% 은은한 메쉬(#5EEAD4 / #7DD3FC / #A5B4FC) / 헤어라인 보더: #E2E8F0
-   - 본문 텍스트: #0F172A / 보조 텍스트: #475569 (WCAG AA 4.5:1 이상 대비 준수)
+   - 본문 텍스트 위계: Primary `#0F172A` / 워드마크 `#1E293B` / Secondary `#475569` / Muted·플레이스홀더 `#94A3B8` (Primary·Secondary 본문은 WCAG AA 4.5:1 이상 대비 준수)
    - Apple-Minimal UI 컨트롤:
      * 재생 버튼 & 주요 CTA 버튼: 단색 다크 슬레이트(#0F172A 원형/둥근 버튼 + 흰색 아이콘/텍스트, 호버 #1E293B).
      * 타임라인 · 볼륨 슬라이더: 깔끔한 단색 슬레이트(#334155).
@@ -30,5 +31,6 @@
      * Drums: #93A8D8 (텍스트 #1E3A8A)
      * Other: #CBD5E1 (텍스트 #475569)
 5. TYPOGRAPHY & GEOMETRY:
-   - UI 폰트: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Pretendard", "Apple SD Gothic Neo", sans-serif
-   - 수치(BPM, Key, 타임코드, 남은 시간 ETA, MIDI 노트 수): JetBrains Mono + font-variant-numeric: tabular-nums 고정폭 정렬.
+   - Display / 워드마크 & 주요 헤딩 폰트: `"Plus Jakarta Sans", "Inter", "Pretendard Variable", "Pretendard", "Noto Sans JP", "Hiragino Sans", -apple-system, BlinkMacSystemFont, sans-serif` (워드마크 `Lamina`: `600`, `-0.03em`, `#1E293B`)
+   - UI 본문 폰트: `"Inter", "Pretendard Variable", "Pretendard", "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif` (`cv02`, `cv03`, `cv04`, `cv11` 가독성 피처 적용)
+   - 수치(BPM, Key, 타임코드, 남은 시간 ETA, MIDI 노트 수): `"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace` + `font-variant-numeric: tabular-nums` 고정폭 정렬.

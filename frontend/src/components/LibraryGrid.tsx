@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Music, Play, Square, Trash2, Zap } from "lucide-react";
+import { resolveApiUrl } from "../desktop/runtime";
 import { useI18n } from "../i18n/I18nContext";
 import type { LibraryTrackItem } from "../types/api";
 
@@ -94,8 +95,11 @@ export function LibraryGrid({
   return (
     <div className="library-grid">
       {items.map((item) => {
+        const resolvedArtworkUrl = item.artwork_url
+          ? resolveApiUrl(item.artwork_url)
+          : null;
         const coverOk = Boolean(
-          item.artwork_url && !failedCovers.has(item.artwork_url),
+          resolvedArtworkUrl && !failedCovers.has(resolvedArtworkUrl),
         );
         const isCurrent = activeSha === item.sha256;
         const isOpening = openingSha === item.sha256;
@@ -138,12 +142,12 @@ export function LibraryGrid({
               <div className="library-cover-sm-wrap">
                 {coverOk ? (
                   <img
-                    src={item.artwork_url!}
+                    src={resolvedArtworkUrl!}
                     alt=""
                     className="library-cover"
                     loading="lazy"
                     referrerPolicy="no-referrer"
-                    onError={() => markCoverFailed(item.artwork_url!)}
+                    onError={() => markCoverFailed(resolvedArtworkUrl!)}
                   />
                 ) : (
                   <div className="library-cover library-cover-placeholder aurora-placeholder">
