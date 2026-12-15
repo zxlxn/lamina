@@ -1,14 +1,36 @@
+# Virtual environments & Python
 .venv/
-node_modules/
-tmp/
-frontend/dist/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node & Frontend build
+node_modules/
+frontend/dist/
+*.log
+npm-debug.log*
+
+# Local runtime cache & temporary jobs
+tmp/
+backend/tmp/
+
+# OS, IDE & environment secrets
 .DS_Store
+Thumbs.db
+.env
+.env.*
+
+# Audio, MIDI, archives & downloaded models
 *.wav
 *.mp3
-*.flac
 *.m4a
+*.flac
 *.mid
+*.midi
+*.zip
 *.onnx
