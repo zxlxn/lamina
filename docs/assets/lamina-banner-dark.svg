@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="168" viewBox="0 0 760 168" fill="none" role="img" aria-label="Lamina - Local 6-Stem Separation, Transcription, Tab and Piano Roll Studio">
+  <defs>
+    <linearGradient id="lamina-aurora-dark" x1="16" y1="8" x2="48" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4" />
+      <stop offset="50%" stop-color="#7DD3FC" />
+      <stop offset="100%" stop-color="#A5B4FC" />
+    </linearGradient>
+    <linearGradient id="lamina-rule-dark" x1="94" y1="136" x2="666" y2="136" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4" stop-opacity="0.85" />
+      <stop offset="50%" stop-color="#7DD3FC" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#A5B4FC" stop-opacity="0.85" />
+    </linearGradient>
+  </defs>
+
+  <rect x="94" y="36" width="72" height="72" rx="18" fill="#1E293B" fill-opacity="0.88" stroke="#334155" stroke-width="1.5" />
+
+  <g transform="translate(98, 40)">
+    <path
+      d="M27.5 8.5L39.5 21.5L26.5 32.5C29.8 35.4 33.4 38.6 38.5 41.2C33.4 41.6 29.8 43.8 29.4 47.2C29.0 50.8 32.2 53.6 37.5 55.5C27.2 54.4 20.5 49.0 21.2 43.0C21.7 38.8 25.4 35.8 30.8 34.8L22.5 26.2L33.2 17.5L24.5 11.2L27.5 8.5Z"
+      fill="url(#lamina-aurora-dark)"
+    />
+  </g>
+
+  <text
+    x="186"
+    y="78"
+    fill="#F8FAFC"
+    font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+    font-size="46"
+    font-weight="700"
+    letter-spacing="-1.2"
+  >Lamina</text>
+
+  <text
+    x="188"
+    y="105"
+    fill="#94A3B8"
+    font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+    font-size="14.5"
+    font-weight="500"
+  >Local 6-Stem Separation &#183; Transcription &#183; Tab &amp; Piano Roll Studio</text>
+
+  <rect x="94" y="136" width="572" height="2.5" rx="1.25" fill="url(#lamina-rule-dark)" />
+</svg>

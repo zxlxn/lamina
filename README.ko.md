@@ -1,140 +1,171 @@
-# Lamina
+<div align="center">
 
-로컬 풀곡 6트랙 스템 분리 · 정밀 MIDI 채보 · 인터랙티브 타브 악보 & 피아노롤 스튜디오.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lamina-banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/lamina-banner-light.svg" />
+  <img alt="Lamina" src="docs/assets/lamina-banner-light.svg" width="640" />
+</picture>
 
-[English Documentation](./README.md)
+<p><strong>로컬 6스템 음원 분리 · Dettato HD 채보 · 인터랙티브 기타 타브 &amp; 피아노롤 · 싱크 가사 스튜디오 — Zero Cloud, Zero TensorFlow.</strong></p>
 
-Lamina는 로컬 음원 파일이나 검색한 곡을 Apple Silicon(MPS) · CUDA · CPU 환경에서 6채널 실시간 스템 믹서, 기타/베이스 타브 악보, 편집 가능한 피아노롤, DAW 패키지로 한 번에 변환하는 로컬 음악 스튜디오입니다. 클라우드 전송이나 TensorFlow 의존성 없이 개인 Mac/PC에서 독립적으로 동작합니다.
+<p>
+  <a href="./README.md">English</a> &#183; <strong>한국어</strong>
+</p>
+
+<p>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0F172A?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-334155?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/React%2018-TypeScript-0F172A?style=flat-square&amp;logo=react&amp;logoColor=7DD3FC" alt="React 18 TypeScript" />
+  <img src="https://img.shields.io/badge/PyTorch-MPS%20%C2%B7%20CUDA%20%C2%B7%20CPU-334155?style=flat-square&amp;logo=pytorch&amp;logoColor=white" alt="PyTorch MPS CUDA CPU" />
+  <img src="https://img.shields.io/badge/TensorFlow-Zero%20Dependency-5EEAD4?style=flat-square&amp;labelColor=0F172A" alt="Zero TensorFlow" />
+  <img src="https://img.shields.io/badge/i18n-KO%20%C2%B7%20JA%20%C2%B7%20EN-7DD3FC?style=flat-square&amp;labelColor=0F172A" alt="KO JA EN" />
+</p>
+
+<p>
+  <a href="#주요-기능">주요 기능</a> &#183;
+  <a href="#아키텍처">아키텍처</a> &#183;
+  <a href="#빠른-시작">빠른 시작</a> &#183;
+  <a href="#단축키-및-제어">단축키 및 제어</a> &#183;
+  <a href="#라이선스">라이선스</a>
+</p>
+
+</div>
 
 ---
 
 ## 주요 기능
 
-### 1. 6스템 풀곡 분리 & 실시간 웹오디오 믹서
-- **6악기 스템 분리**: Demucs `htdemucs_6s`를 저메모리 세그먼트 방식(`segment=7.8`, `shifts=1`, `overlap=0.25`)으로 실행하고 단계별 Apple Silicon MPS 메모리 캐시 정리를 수행합니다. (`backend/requirements-roformer.txt`를 통한 RoFormer 엔진 추상화 옵션 포함)
-- **BPM / Key 자동 감지**: 원곡의 템포와 조성(`major`/`minor`)을 분석해 MIDI 박자 정렬, 키 보정, 악보 마디 그리드에 연동합니다.
-- **지연 없는 즉시 스튜디오 진입**: 곡 업로드 또는 가져오기 직후 몇 초 만에 원곡 스트리밍 재생을 시작하며, 분리가 끝나면 현재 재생 위치를 유지한 채 6채널 스템 믹서로 자연스럽게 전환됩니다.
-- **믹서 제어 & 커스텀 MR 추출**: 트랙별 볼륨(`0~150%`), 음소거(Mute), 단독 듣기(Solo), 파형 클릭 이동, 원클릭 `보컬 제거` / `기타 제거` 프리셋, 개별 스템 및 `ffmpeg` 기반 320kbps MP3 / WAV 커스텀 MR 다운로드(RFC 5987 UTF-8 한글/일본어 파일명 안전 지원)를 제공합니다.
-
-### 2. Dettato HD 채보 & 퍼스트/세컨 기타 2트랙 분할
-- **Dettato HD 메인 엔진 (`kobimusic/dettato`)**: 30초 오버랩 청킹과 `torch.inference_mode()` 기반 Stage 1 `transcriber` + Stage 2 `evidence` 정밀 채보를 실행하며, `-48 dBFS` 미만 무음 청크는 추론을 생략해 속도를 높입니다. (`other` 스템 및 고속 모드에서는 `basic_pitch` ONNX/DSP 폴백 지원)
-- **기타 전용 디-디스토션 전·후처리**: 채보 전 `80 Hz ~ 3.5 kHz` 대역 제한 필터로 심벌 블리드와 고역 배음 노이즈를 억제하고, `40 ms` 이하 서스테인 단절 노트를 병합하며, 록·블루스 리프 왜곡을 막기 위해 기타·베이스의 기본 `key_snap`을 비활성화해 두었습니다.
-- **3단계 리드/리듬 기타 정밀 분할 (`guitar_lead` / `guitar_rhythm`)**:
-  1. 각 노트의 기음 대역 좌/중/우(`L/C/R`) 스테레오 패닝 에너지 비율 우선 분리
-  2. 중앙 겹침 구간에서 고음역 단음 리드와 `50 ms` 이내 동시 화음·파워코드 리듬 분리
-  3. 5프렛 초과 스팬 / 6음 초과 동시 발음 지판 충돌 해소
-- **드럼 GM 변환 & 클리닝**: 대역별 에너지 기반 Kick/Snare/Hi-Hat(GM Ch.10) 생성, 고스트 노트(`50 ms`) 제거, `off | 1/8 | 1/16` 퀀타이즈, 통합 `all_multitrack.mid` 및 6스템+MIDI `.zip` DAW 패키지 내보내기를 지원합니다.
-
-### 3. 인터랙티브 악보/타브 뷰어 & 캔버스 피아노롤 편집기
-- **`alphaTab` 악보 · 타브 뷰어**: 기타 1/2 타브, 베이스 타브, 피아노, 보컬, 드럼 악보를 재생 위치에 맞춰 음표 단위 커서 보간으로 추적하며 마디 클릭 이동을 지원합니다.
-- **Viterbi DP 지판 운지 최적화**: 순수 Python 동적 계획법으로 6현 기타(`E2–E4`)와 4현 베이스(`E1–G2`)의 손 이동 거리와 개방현 선호도를 반영한 `(string, fret)` 운지를 자동 배정합니다.
-- **HTML5 Canvas 경량 피아노롤**: 다중 선택 삭제, 반음 이동, `guitar_lead` <-> `guitar_rhythm` 원클릭 트랙 이동, 실행 취소(`Undo`), `smplr` 사운드폰트 기반 실시간 미리듣기(원곡 대비 자동 RMS 볼륨 매칭)와 원자적 `PATCH` 저장을 통해 악보·다운로드 파일에 즉시 반영합니다.
-
-### 4. 곡 검색 · 공식 앨범 커버 · LRCLIB 실시간 싱크 가사
-- **하이브리드 카탈로그 검색**: Apple iTunes Search/Lookup(`KR/JP/US` 지역 자동 적용) 기반 곡/앨범/아티스트 검색·드릴다운과 `ytmusicapi` / `yt-dlp` 음원 매칭 및 직접 링크 가져오기를 지원합니다.
-- **앨범 커버 & `.lrc` 싱크 가사**: 공식 600x600 커버 아트와 `lrclib.net` 타임스탬프 가사를 불러와 중앙 자동 스크롤 및 가사 클릭 이동을 제공합니다.
-
-### 5. 즉시 열기 보관함 · 단일 활성 작업 큐 · 3개 국어 UI
-- **0.5초 보관함 복원**: 상단 헤더의 독립 `보관함` 드로어에서 완료된 곡의 스템·MIDI·커버·가사를 재계산 없이 바로 엽니다.
-- **단일 활성 작업 큐 (`MAX_CONCURRENT_JOBS = 1`)**: CPU/MPS 과부하를 막기 위해 동시에 한 곡씩만 처리하고 나머지는 자동 대기열(`queued`)에 두며, 실시간 진행률·청크 실측 ETA·`우선 실행`(안전 선점 후 자동 재개)·`취소`를 제어할 수 있습니다.
-- **한국어 / 일본어 / 영어 (`KO / JA / EN`)**: 브라우저 언어 자동 감지, 무새로고침 전환, Apple Liquid Glass 플로팅 스튜디오 UI를 제공합니다.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>1. 6스템 음원 분리 &amp; 지연 없는 믹서</strong><br />
+      Demucs <code>htdemucs_6s</code> 저메모리 세그먼트 추론(MPS/CUDA/CPU 및 RoFormer 옵션)으로 <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, <code>Other</code>를 분리하고 BPM·Key를 자동 분석합니다. 업로드 직후 3초 내 원곡을 먼저 재생하다가 분리가 끝나면 재생 위치를 유지한 채 6채널 믹서(볼륨 <code>0~150%</code>, Mute/Solo, 보컬·기타 제거 프리셋, 320kbps MP3/WAV MR 저장)로 전환됩니다.
+    </td>
+    <td width="50%" valign="top">
+      <strong>2. Dettato HD 채보 &amp; 퍼스트/세컨 기타 2트랙 분할</strong><br />
+      <code>kobimusic/dettato</code> Stage 1 <code>transcriber</code> + Stage 2 <code>evidence</code>를 30초 청크(<code>-48 dBFS</code> 무음 스킵, <code>torch.inference_mode()</code>, 빠른 Basic Pitch ONNX/DSP 폴백)로 실행합니다. <code>80 Hz–3.5 kHz</code> 기타 디-디스토션 필터와 <code>40 ms</code> 서스테인 병합 후, 스테레오 L/C/R 패닝·화음 vs 리드·5프렛 충돌 기준으로 <code>guitar_lead</code> / <code>guitar_rhythm</code>을 정밀 분할합니다.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>3. 인터랙티브 악보/타브 &amp; 캔버스 피아노롤</strong><br />
+      순수 Python Viterbi DP 지판 운지 최적화(6현 기타 / 4현 베이스)를 적용한 <code>alphaTab</code> 악보·타브를 음표 단위 커서로 추적합니다. Retina HTML5 Canvas 피아노롤에서 다중 삭제, 반음 이동, 리드/리듬 트랙 이동, <code>smplr</code> 자동 볼륨 매칭 미리듣기, 원자적 <code>PATCH</code> 저장으로 <code>.mid</code>와 DAW <code>.zip</code> 팩을 즉시 갱신합니다.
+    </td>
+    <td width="50%" valign="top">
+      <strong>4. 곡 검색 · 공식 앨범 커버 · LRCLIB 싱크 가사</strong><br />
+      Apple iTunes Search/Lookup(<code>KR/JP/US</code> 자동 지역 선택) 기반 곡·앨범·아티스트 검색/드릴다운과 <code>ytmusicapi</code> / <code>yt-dlp</code> 음원 매칭(직접 URL 지원)을 결합했습니다. 공식 600&#215;600 커버 아트와 <code>lrclib.net</code> 타임스탬프 가사(중앙 자동 스크롤·클릭 이동)를 자동 캐싱합니다.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>5. 0.5초 보관함 복원 &amp; 단일 활성 작업 큐</strong><br />
+      상단 헤더의 독립 <code>보관함</code> 드로어에서 완료된 곡의 스템·MIDI·커버·가사를 SHA-256 캐시로 0.5초 만에 다시 엽니다. 격리 워커 큐(<code>MAX_CONCURRENT_JOBS = 1</code>)가 FIFO 자동 대기열, 청크 실측 ETA 카운트다운, <strong>우선 실행</strong>(안전 선점 후 자동 재개), <strong>취소</strong> 제어를 제공합니다.
+    </td>
+    <td width="50%" valign="top">
+      <strong>6. 3개 국어 지원 &amp; Liquid Glass 스튜디오 UI</strong><br />
+      브라우저 언어 자동 감지 및 무새로고침 전환이 가능한 <strong>KO / JA / EN</strong> 다국어 UI, <code>100vh</code> 고정 플로팅 Liquid Glass 워크스페이스, 한글·일본어 파일명 손상 없는 RFC 5987 UTF-8 다운로드를 지원합니다.
+    </td>
+  </tr>
+</table>
 
 ---
 
-## 기술 스택 & 구조
-
-| 구분 | 사용 기술 |
-| --- | --- |
-| **백엔드 API** | FastAPI, Pydantic v2, Uvicorn (`--reload-exclude 'tmp/*'`) |
-| **작업 큐 · 캐시** | Python `multiprocessing` (`spawn`) 격리 워커, `MAX_CONCURRENT_JOBS = 1` FIFO 대기열, SHA-256 캐시 |
-| **오디오 분리 · 분석** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), librosa, scipy, soundfile, ffmpeg/ffprobe |
-| **MIDI · 타브 변환** | `dettato`, `onnxruntime` (CoreML / CPU), `pretty_midi`, Viterbi DP 운지 최적화, AlphaTex 빌더 |
-| **검색 · 커버 · 가사** | Apple iTunes Search/Lookup API, `ytmusicapi`, `yt-dlp`, `lrclib.net` |
-| **프론트엔드 스튜디오** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas |
+## 아키텍처
 
 ```text
-lamina/
-├── backend/
-│   ├── app/
-│   │   ├── api/            # FastAPI 라우터 (uploads, jobs, audio, midi, catalog, library)
-│   │   ├── services/
-│   │   │   ├── separation/ # htdemucs_6s + RoFormer 추상화
-│   │   │   ├── midi/       # Dettato HD, Basic Pitch ONNX/DSP, 드럼, 기타 분할, 클리너, 운지 최적화, 내보내기
-│   │   │   ├── job_manager.py
-│   │   │   ├── library_service.py
-│   │   │   └── worker_tasks.py
-│   │   ├── config.py
-│   │   └── main.py
-│   ├── scripts/download_basic_pitch_onnx.py
-│   └── tests/              # pytest 단위 테스트 및 통합 테스트
-├── frontend/
-│   ├── public/             # Bravura 악보 폰트 및 AOSP Sonivox 사운드폰트
-│   └── src/
-│       ├── audio/          # 6채널 WebAudio 믹서 엔진 + smplr MIDI 신스 엔진
-│       ├── components/     # 헤더, 보관함 드로어, 사이드바, 악보 뷰어, 피아노롤, 가사 뷰어 등
-│       └── i18n/           # ko.ts, ja.ts, en.ts
-├── scripts/                # macOS/Linux/Windows 설치 · 실행 · 종료 · 캐시 정리 스크립트
-└── docs/screenshots/       # 스크린샷 이미지 배치 폴더
+  [ Apple iTunes / YouTube 검색 ]       [ 로컬 음원: WAV / MP3 / FLAC / M4A ]
+                  \                                       /
+                   '--------------.       .--------------'
+                                  v       v
+                   FastAPI 업로드 + SHA-256 콘텐츠 캐시
+                     |                                |
+      3초 즉시 재생  |                                | 격리 Spawn 워커 큐
+      원곡 스트리밍  |                                | (MAX_CONCURRENT_JOBS = 1)
+      + 600px 커버   |                                v
+      + LRCLIB 가사  |                    Demucs htdemucs_6s + BPM / Key
+                     |                    (저메모리 세그먼트 + MPS/gc 정리)
+                     |                                |
+                     |             +------------------+------------------+
+                     |             |                                     |
+                     |             v                                     v
+                     |      6개 스템 WAV                      Dettato HD (30초 청크)
+                     |    (재생 위치 유지하며               + Basic Pitch ONNX / DSP
+                     |     6채널 믹서 전환)                + 기타 80Hz-3.5kHz 필터
+                     |                                     + 3단계 리드/리듬 분할
+                     |                                     + 드럼 대역 GM 변환
+                     |                                                   |
+                     +---------------------.      .----------------------'
+                                           v      v
+        +------------------+------------------+------------------+------------------+
+        | 6채널 WebAudio   | alphaTab 악보    | 캔버스 피아노롤  | 통합 멀티트랙    |
+        | 믹서 & 320k MP3  | & Viterbi DP 타브| & smplr 악보음   | .MID + DAW .ZIP  |
+        +------------------+------------------+------------------+------------------+
 ```
+
+| 계층 | 사용 기술 |
+| --- | --- |
+| **백엔드 API** | FastAPI, Pydantic v2, Uvicorn (`--reload-exclude 'tmp/*'`) |
+| **작업 큐 · 캐시** | Python `multiprocessing` (`spawn`) 격리 워커, `MAX_CONCURRENT_JOBS = 1` FIFO 큐, SHA-256 디스크 캐시 |
+| **오디오 분리 · 분석** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), librosa, scipy, soundfile, ffmpeg/ffprobe |
+| **MIDI · 타브 엔진** | `dettato`, `onnxruntime` (CoreML / CPU), `pretty_midi`, Viterbi DP 운지 최적화 + AlphaTex 빌더 |
+| **검색 · 가사 연동** | Apple iTunes Search/Lookup API, `ytmusicapi`, `yt-dlp`, `lrclib.net` |
+| **프론트엔드 스튜디오** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas |
 
 ---
 
 ## 빠른 시작
 
 ### 사전 준비물
+
 - **Python 3.11**
-- **Node.js 18+** (`npm` 포함)
-- **FFmpeg & FFprobe** (`PATH` 등록 필수: macOS `brew install ffmpeg`, Ubuntu/Debian `sudo apt install ffmpeg`, Windows `winget install Gyan.FFmpeg`)
+- **Node.js 18+** (`npm`)
+- **FFmpeg &amp; FFprobe** (`PATH` 등록 필수: macOS `brew install ffmpeg`, Linux `sudo apt install ffmpeg`, Windows `winget install Gyan.FFmpeg`)
 
-### macOS (Apple Silicon) & Linux
+### macOS (Apple Silicon) &amp; Linux
 
-1. **최초 1회 설치** (`.venv` 생성, Python/Node 패키지 설치, 선택형 `nmp.onnx` 다운로드):
-   ```bash
-   ./scripts/setup.sh
-   ```
-2. **백엔드 & 프론트엔드 동시 실행** (프론트엔드 `:5173`, 백엔드 `:8000`):
-   ```bash
-   ./scripts/start.sh
-   ```
-   브라우저에서 [http://localhost:5173](http://localhost:5173) 으로 접속하며, `Ctrl+C`로 두 서버를 깔끔하게 종료할 수 있습니다.
-3. **추가 서버 관리 스크립트**:
-   ```bash
-   ./scripts/stop.sh         # 실행 중인 백엔드, 프론트엔드 및 워커 프로세스 안전 종료
-   ./scripts/clean-cache.sh  # 서버 종료 확인 후 tmp/ 캐시 및 작업 파일 정리
-   ```
+```bash
+git clone https://github.com/<your-username>/lamina.git && cd lamina
+./scripts/setup.sh     # .venv 생성, Python + npm 의존성 설치, 선택형 nmp.onnx 다운로드
+./scripts/start.sh     # 백엔드(:8000) & 프론트엔드(:5173) 동시 실행 — http://localhost:5173 접속
+```
 
 ### Windows (NVIDIA CUDA / CPU)
 
-1. **가상환경 생성 및 의존성 설치** (PowerShell 또는 명령 프롬프트):
-   ```bat
-   py -3.11 -m venv .venv
-   .venv\Scripts\activate
-   python -m pip install --upgrade pip
-   pip install -r backend\requirements.txt
-   npm --prefix frontend install
-   python backend\scripts\download_basic_pitch_onnx.py
-   ```
-2. **실행 및 캐시 정리**:
-   ```bat
-   scripts\start.bat
-   scripts\clean-cache.bat
-   ```
+```bat
+py -3.11 -m venv .venv && .venv\Scripts\activate
+pip install --upgrade pip && pip install -r backend\requirements.txt && npm --prefix frontend install
+python backend\scripts\download_basic_pitch_onnx.py
+scripts\start.bat
+```
 
-### 선택 설정
-- **RoFormer 분리 엔진 추가 설치** (의존성 충돌 방지를 위해 별도 파일로 분리됨):
-  ```bash
-  .venv/bin/pip install -r backend/requirements-roformer.txt
-  ```
-- **환경 변수 (`LAMINA_` 접두사)**:
-  - `LAMINA_TMP_DIR`: 업로드·캐시·작업 저장 경로 지정 (기본값 `./tmp`)
-  - `LAMINA_FFMPEG_BIN` / `LAMINA_FFPROBE_BIN`: 사용자 지정 `ffmpeg`/`ffprobe` 실행 경로
-  - `LAMINA_BASIC_PITCH_ONNX_PATH`: `nmp.onnx` 모델 경로 (기본값 `~/.cache/lamina/models/nmp.onnx`)
+### 서버 및 캐시 관리 스크립트
+
+| 스크립트 | 운영체제 | 설명 |
+| --- | --- | --- |
+| [`scripts/setup.sh`](./scripts/setup.sh) | macOS / Linux | 최초 1회 설치 (`.venv`, pip 패키지, `npm install`, `nmp.onnx`) |
+| [`scripts/start.sh`](./scripts/start.sh) | macOS / Linux | 포트 `8000`/`5173` 정리 후 백엔드·프론트엔드 동시 실행 (`Ctrl+C` 깔끔 종료) |
+| [`scripts/stop.sh`](./scripts/stop.sh) | macOS / Linux | 실행 중인 Uvicorn, Vite 및 잔여 워커 프로세스 안전 종료 |
+| [`scripts/clean-cache.sh`](./scripts/clean-cache.sh) | macOS / Linux | 서버 중단 여부 확인 후 `tmp/` 캐시 정리 및 확보 용량 출력 |
+| [`scripts/start.bat`](./scripts/start.bat) | Windows | 백엔드 창 및 Vite 프론트엔드 개발 서버 동시 실행 |
+| [`scripts/clean-cache.bat`](./scripts/clean-cache.bat) | Windows | 포트 `8000`/`5173` 유휴 확인 후 `tmp\` 런타임 디렉토리 정리 |
+
+---
+
+## 단축키 및 제어
+
+| 영역 | 단축키 / 컨트롤 | 동작 |
+| --- | --- | --- |
+| **전역 재생** | `Space` | 원곡 스템 및 악보음 재생 / 일시정지 |
+| **피아노롤 · 트랜스포트** | `F` | Playhead 자동 추적 토글 (수동 스크롤 시 자동 일시정지) |
+| **트랙 믹서** | `1` – `6` | 보컬 · 드럼 · 베이스 · 기타 · 피아노 · 기타 악기 단독 듣기(Solo) 토글 |
+| **모니터 모드** | `원곡` / `악보음` / `함께 듣기` | 좌측 믹서 M/S 연동, 자동 RMS 볼륨 매칭, 원곡↔악보음 밸런스 슬라이더 |
+| **피아노롤 편집** | `Delete` / `Backspace` · `↑` / `↓` · `Cmd/Ctrl + Z` | 선택 노트 삭제, ±1 반음 이동, 실행 취소 (`저장` 시 악보·`.mid`·`.zip` 즉시 반영) |
 
 ---
 
 ## 스크린샷
 
-UI 스크린샷을 촬영해 `docs/screenshots/` 아래에 저장한 뒤 연결할 수 있습니다:
+UI 스크린샷을 [`docs/screenshots/`](./docs/screenshots/)에 저장한 뒤 아래 주석을 해제해 연결할 수 있습니다:
 
 <!--
 ![스튜디오 믹서](docs/screenshots/studio-mixer.png)
@@ -143,42 +174,95 @@ UI 스크린샷을 촬영해 `docs/screenshots/` 아래에 저장한 뒤 연결�
 ![보관함 드로어](docs/screenshots/library-drawer.png)
 -->
 
-- `docs/screenshots/` 폴더가 미리 구성되어 있습니다.
-
 ---
 
-## 검증 명령
+<details>
+<summary><strong>프로젝트 폴더 구조</strong></summary>
 
-```bash
-# 백엔드 단위 테스트 (실제 무거운 추론 통합 테스트 제외)
-.venv/bin/pytest -v -m "not integration" backend/tests
-
-# 프론트엔드 TypeScript 검사 및 프로덕션 빌드
-npm --prefix frontend run build
+```text
+lamina/
+├── backend/
+│   ├── app/
+│   │   ├── api/            # uploads, jobs (+ cancel/prioritize), audio, midi, catalog, library
+│   │   ├── services/
+│   │   │   ├── separation/ # htdemucs_6s + RoFormer 엔진 추상화
+│   │   │   ├── midi/       # Dettato HD, Basic Pitch ONNX/DSP, 드럼, 기타 분할, 클리너, 운지 최적화, 내보내기
+│   │   │   ├── job_manager.py
+│   │   │   ├── library_service.py
+│   │   │   └── worker_tasks.py
+│   │   ├── config.py
+│   │   └── main.py
+│   ├── scripts/download_basic_pitch_onnx.py
+│   └── tests/              # pytest 단위 테스트 및 격리 워커 테스트
+├── frontend/
+│   ├── public/             # Bravura 악보 폰트 & AOSP Sonivox 사운드폰트
+│   └── src/
+│       ├── audio/          # 동기화 6채널 WebAudio 믹서 엔진 + smplr MIDI 신스 엔진
+│       ├── components/     # FloatingHeader, LibraryDrawer, StemSidebar, ScoreTabViewer, PianoRollEditor, LyricsViewer
+│       └── i18n/           # ko.ts, ja.ts, en.ts
+├── scripts/                # macOS/Linux/Windows 설치 · 실행 · 종료 · 캐시 정리 스크립트
+└── docs/
+    ├── assets/             # 라이트/다크 SVG README 배너
+    └── screenshots/        # 스크린샷 배치 폴더
 ```
 
----
+</details>
 
-## 오픈소스 서드파티 크레딧
+<details>
+<summary><strong>API 엔드포인트 요약</strong></summary>
 
-Lamina는 아래 오픈소스 소프트웨어 및 공개 API의 도움을 받아 구축되었습니다.
+| 분류 | 엔드포인트 |
+| --- | --- |
+| **업로드** | `POST /api/uploads` (고속 헤더 프로브 + SHA-256 캐시 중복 제거) |
+| **작업 큐 제어** | `POST /api/jobs` · `GET /api/jobs` · `GET /api/jobs/{job_id}` · `POST /api/jobs/{job_id}/cancel` · `POST /api/jobs/{job_id}/prioritize` |
+| **오디오 · 믹스다운** | `GET /api/audio/{sha256}/original` · `GET /api/audio/{sha256}/stems/{track}` · `GET /api/audio/{sha256}/download/{track}` · `POST /api/audio/{sha256}/export-mix` |
+| **MIDI · 악보 · DAW 팩** | `GET /api/midi/{job_id}/notes` · `PATCH /api/midi/{job_id}/notes` · `GET /api/midi/{job_id}/alphatex` · `GET /api/midi/{sha256}/download/all-multitrack` · `GET /api/midi/{sha256}/export-daw-pack` |
+| **검색 · 커버 · 가사** | `GET /api/catalog/suggestions` · `GET /api/catalog/search` · `GET /api/catalog/album/{id}` · `GET /api/catalog/artist/{id}` · `POST /api/catalog/import` · `GET /api/catalog/enrichment/{sha256}` |
+| **보관함** | `GET /api/library` (실시간 진행률·ETA·대기 순위 포함) · `POST /api/library/{sha256}/open` · `DELETE /api/library/{sha256}` |
 
-- **PyTorch & torchaudio** (BSD-3-Clause)
+</details>
+
+<details>
+<summary><strong>선택 설정 및 검증 명령</strong></summary>
+
+- **RoFormer 분리 엔진** (의존성 충돌 방지를 위해 별도 requirements로 분리됨):
+  ```bash
+  .venv/bin/pip install -r backend/requirements-roformer.txt
+  ```
+- **환경 변수 (`LAMINA_` 접두사)**:
+  - `LAMINA_TMP_DIR` — 업로드·캐시·작업 저장 경로 (기본값 `./tmp`)
+  - `LAMINA_FFMPEG_BIN` / `LAMINA_FFPROBE_BIN` — 사용자 지정 FFmpeg 실행 경로
+  - `LAMINA_BASIC_PITCH_ONNX_PATH` — `nmp.onnx` 모델 경로 (기본값 `~/.cache/lamina/models/nmp.onnx`)
+- **검증 명령**:
+  ```bash
+  .venv/bin/pytest -v -m "not integration" backend/tests
+  npm --prefix frontend run build
+  ```
+
+</details>
+
+<details>
+<summary><strong>오픈소스 서드파티 크레딧</strong></summary>
+
+- **PyTorch &amp; torchaudio** (BSD-3-Clause)
 - **Demucs** (`htdemucs_6s`, MIT)
 - **Dettato** (`kobimusic/dettato`, Apache-2.0)
-- **Spotify Basic Pitch** (`nmp.onnx`, Apache-2.0) & **ONNX Runtime** (MIT)
+- **Spotify Basic Pitch** (`nmp.onnx`, Apache-2.0) &amp; **ONNX Runtime** (MIT)
 - **alphaTab** (`@coderline/alphatab`, MPL-2.0)
 - **Bravura Font** (SIL Open Font License 1.1)
 - **AOSP Sonivox EAS SoundFont** (Apache-2.0)
-- **smplr** (MIT) & **Lucide Icons** (ISC)
+- **smplr** (MIT) &amp; **Lucide Icons** (ISC)
 - **FastAPI** / **Uvicorn** / **Pydantic** / **librosa** / **pretty_midi** / **React** / **Vite**
 - **ytmusicapi** (MIT), **yt-dlp** (Unlicense), **Apple iTunes Search API**, **LRCLIB** (`lrclib.net`)
 
----
+</details>
 
-## 면책 조항 — 개인 로컬 연습 및 학습용
+<details>
+<summary><strong>면책 조항 — 개인 로컬 연습 및 학습용</strong></summary>
 
 본 프로젝트는 **개인의 로컬 환경에서 악기 연습, 채보 연구, 음악 학습 목적으로만 사용하는 것을 전제**로 설계되었습니다. 모든 오디오 분리와 악보 변환은 사용자 로컬 기기에서 실행되며, 사용자가 불러오는 음원이나 링크에 대한 저작권법 및 각 플랫폼 이용약관 준수 책임은 사용자 본인에게 있습니다. 생성된 스템이나 음원을 무단 재배포하거나 상업적으로 이용하지 마십시오.
+
+</details>
 
 ---
 
