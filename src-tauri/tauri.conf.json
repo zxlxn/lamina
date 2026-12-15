@@ -45,7 +45,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU5NjMwRTU0RTFEOTc5MDkKUldRSmVkbmhWQTVqNlNDdERwRXZDTFlXa0g2dTVWZVh6SjFDMURpRXgxN1hIMVBsd1ROWFA1OHYK",
       "endpoints": [
         "https://github.com/zxlxn/lamina/releases/latest/download/latest.json"
       ]
