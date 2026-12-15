@@ -1,35 +1,64 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lamina-banner-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/lamina-banner-light.svg" />
-  <img alt="Lamina" src="docs/assets/lamina-banner-light.svg" width="640" />
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lamina-banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/lamina-banner-light.svg" />
+    <img alt="Lamina" src="docs/assets/lamina-banner-light.svg" width="680" />
+  </picture>
+</p>
 
-<p><strong>로컬 6스템 음원 분리 · Dettato HD 채보 · 인터랙티브 기타 타브 &amp; 피아노롤 · 싱크 가사 스튜디오 — Zero Cloud, Zero TensorFlow.</strong></p>
+<p align="center">
+  <strong>로컬 6스템 음원 분리 · Dettato HD 채보 · 인터랙티브 기타 타브 &amp; 피아노롤 · 싱크 가사 스튜디오 — Zero Cloud, Zero TensorFlow.</strong>
+</p>
 
-<p>
+<p align="center">
   <a href="./README.md">English</a> &#183; <strong>한국어</strong>
 </p>
 
-<p>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0F172A?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Python-3.11%2B-334155?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/React%2018-TypeScript-0F172A?style=flat-square&amp;logo=react&amp;logoColor=7DD3FC" alt="React 18 TypeScript" />
-  <img src="https://img.shields.io/badge/PyTorch-MPS%20%C2%B7%20CUDA%20%C2%B7%20CPU-334155?style=flat-square&amp;logo=pytorch&amp;logoColor=white" alt="PyTorch MPS CUDA CPU" />
-  <img src="https://img.shields.io/badge/TensorFlow-Zero%20Dependency-5EEAD4?style=flat-square&amp;labelColor=0F172A" alt="Zero TensorFlow" />
-  <img src="https://img.shields.io/badge/i18n-KO%20%C2%B7%20JA%20%C2%B7%20EN-7DD3FC?style=flat-square&amp;labelColor=0F172A" alt="KO JA EN" />
+<p align="center">
+  <a href="https://github.com/zxlxn/lamina/releases/latest">
+    <img src="https://img.shields.io/badge/Download_for_macOS-Apple_Silicon_.dmg-0F172A?style=for-the-badge&amp;logo=apple&amp;logoColor=5EEAD4" alt="macOS용 다운로드 (Apple Silicon .dmg)" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/zxlxn/lamina/releases/latest">
+    <img src="https://img.shields.io/badge/Download_for_Windows-x64_.exe-0F172A?style=for-the-badge&amp;logo=windows&amp;logoColor=7DD3FC" alt="Windows용 다운로드 (x64 .exe)" />
+  </a>
 </p>
 
-<p>
+<p align="center">
+  <a href="https://github.com/zxlxn/lamina/releases/latest"><img src="https://img.shields.io/github/v/release/zxlxn/lamina?style=flat-square&amp;label=Release&amp;color=54BEFA&amp;labelColor=0F172A" alt="최신 릴리스" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0F172A?style=flat-square" alt="MIT 라이선스" /></a>
+  <img src="https://img.shields.io/badge/Tauri-v2-1E293B?style=flat-square&amp;logo=tauri&amp;logoColor=54BEFA" alt="Tauri v2" />
+  <img src="https://img.shields.io/badge/Python-3.11%2B-334155?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/React%2018-TypeScript-0F172A?style=flat-square&amp;logo=react&amp;logoColor=7DD3FC" alt="React 18 TypeScript" />
+  <img src="https://img.shields.io/badge/PyTorch-MPS%20%C2%B7%20CUDA-334155?style=flat-square&amp;logo=pytorch&amp;logoColor=white" alt="PyTorch MPS CUDA" />
+  <img src="https://img.shields.io/badge/TensorFlow-Zero-2FD9C1?style=flat-square&amp;labelColor=0F172A" alt="Zero TensorFlow" />
+  <img src="https://img.shields.io/badge/i18n-KO%20%C2%B7%20JA%20%C2%B7%20EN-8194F8?style=flat-square&amp;labelColor=0F172A" alt="KO JA EN" />
+</p>
+
+<p align="center">
+  <a href="#다운로드">다운로드</a> &#183;
   <a href="#주요-기능">주요 기능</a> &#183;
   <a href="#아키텍처">아키텍처</a> &#183;
-  <a href="#빠른-시작">빠른 시작</a> &#183;
-  <a href="#단축키-및-제어">단축키 및 제어</a> &#183;
+  <a href="#개발자-실행">개발자 실행</a> &#183;
   <a href="#라이선스">라이선스</a>
 </p>
 
 </div>
+
+---
+
+## 다운로드
+
+| 플랫폼 | 설치 파일 | 하드웨어 가속 | 다운로드 |
+| --- | --- | --- | --- |
+| **macOS** (Apple Silicon `arm64`) | `.dmg` | PyTorch **MPS** + ONNX Runtime CoreML/CPU | [macOS (.dmg) 다운로드](https://github.com/zxlxn/lamina/releases/latest) |
+| **Windows** (64-bit `x64`) | `.exe` / `.msi` | PyTorch **CUDA (`cu124`)** (`nvidia-smi` 자동 감지) 또는 CPU | [Windows (.exe) 다운로드](https://github.com/zxlxn/lamina/releases/latest) |
+
+- **수동 Python 설정 제로**: 데스크톱 앱을 처음 실행하면 내장 Tauri v2 부트스트랩이 [`uv`](https://github.com/astral-sh/uv)를 자동 확보해 Python 3.11, OS/GPU 맞춤형 PyTorch(MPS/CUDA/CPU), 오디오·악보 패키지 및 `nmp.onnx` 모델을 실시간 진행 바와 함께 설치합니다. 이후 실행부터는 `env_stamp.json` 검증으로 **1~2초** 만에 스튜디오가 열립니다.
+- **선택적 인앱 업데이트 알림**: 작업 중인 스튜디오를 강제 종료하지 않고 백그라운드에서 새 버전을 확인한 뒤, 우측 상단 알림 배너(`업데이트` / `나중에`)로 원할 때만 업데이트합니다.
+- **미서명 앱 첫 실행 안내**: macOS에서 Gatekeeper 경고가 뜨면 `xattr -cr /Applications/Lamina.app` 실행(또는 우클릭 → **열기**)으로 허용하고, Windows SmartScreen에서는 **추가 정보 → 실행**을 선택하세요.
 
 ---
 
@@ -42,7 +71,7 @@
       Demucs <code>htdemucs_6s</code> 저메모리 세그먼트 추론(MPS/CUDA/CPU 및 RoFormer 옵션)으로 <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, <code>Other</code>를 분리하고 BPM·Key를 자동 분석합니다. 업로드 직후 3초 내 원곡을 먼저 재생하다가 분리가 끝나면 재생 위치를 유지한 채 6채널 믹서(볼륨 <code>0~150%</code>, Mute/Solo, 보컬·기타 제거 프리셋, 320kbps MP3/WAV MR 저장)로 전환됩니다.
     </td>
     <td width="50%" valign="top">
-      <strong>2. Dettato HD 채보 &amp; 퍼스트/세컨 기타 2트랙 분할</strong><br />
+      <strong>2. Dettato HD 채보 &amp; 퍼스트/세컨 기타 분할</strong><br />
       <code>kobimusic/dettato</code> Stage 1 <code>transcriber</code> + Stage 2 <code>evidence</code>를 30초 청크(<code>-48 dBFS</code> 무음 스킵, <code>torch.inference_mode()</code>, 빠른 Basic Pitch ONNX/DSP 폴백)로 실행합니다. <code>80 Hz–3.5 kHz</code> 기타 디-디스토션 필터와 <code>40 ms</code> 서스테인 병합 후, 스테레오 L/C/R 패닝·화음 vs 리드·5프렛 충돌 기준으로 <code>guitar_lead</code> / <code>guitar_rhythm</code>을 정밀 분할합니다.
     </td>
   </tr>
@@ -62,8 +91,8 @@
       상단 헤더의 독립 <code>보관함</code> 드로어에서 완료된 곡의 스템·MIDI·커버·가사를 SHA-256 캐시로 0.5초 만에 다시 엽니다. 격리 워커 큐(<code>MAX_CONCURRENT_JOBS = 1</code>)가 FIFO 자동 대기열, 청크 실측 ETA 카운트다운, <strong>우선 실행</strong>(안전 선점 후 자동 재개), <strong>취소</strong> 제어를 제공합니다.
     </td>
     <td width="50%" valign="top">
-      <strong>6. 3개 국어 지원 &amp; Liquid Glass 스튜디오 UI</strong><br />
-      브라우저 언어 자동 감지 및 무새로고침 전환이 가능한 <strong>KO / JA / EN</strong> 다국어 UI, <code>100vh</code> 고정 플로팅 Liquid Glass 워크스페이스, 한글·일본어 파일명 손상 없는 RFC 5987 UTF-8 다운로드를 지원합니다.
+      <strong>6. 네이티브 데스크톱 앱 &amp; 선택적 자동 업데이트</strong><br />
+      Tauri v2 셸이 모든 쓰기 경로를 OS <code>app_data_dir</code>로 격리하고 동적 로컬 포트에 FastAPI를 실행하며, 앱 종료 시 프로세스 그룹/트리를 깔끔하게 정리합니다. <strong>KO / JA / EN</strong> 다국어 Liquid Glass UI와 <code>tauri-plugin-updater</code> 기반 선택적 업데이트 알림을 제공합니다.
     </td>
   </tr>
 </table>
@@ -73,7 +102,15 @@
 ## 아키텍처
 
 ```text
-  [ Apple iTunes / YouTube 검색 ]       [ 로컬 음원: WAV / MP3 / FLAC / M4A ]
++-----------------------------------------------------------------------------------+
+| Tauri v2 Thin Shell (macOS .app / Windows .exe)                                   |
+|  * 최초 실행 uv 자동 부트스트랩 (Python 3.11 -> PyTorch MPS/CUDA/CPU -> nmp.onnx) |
+|  * env_stamp.json 고속 기동 (1-2초) + 동적 로컬 포트 + 종료 시 프로세스 트리 정리 |
+|  * 선택적 자동 업데이트 알림 (latest.json -> 원할 때만 다운로드 & 재시작)         |
++-----------------------------------------------------------------------------------+
+                                          |
+                                          v
+  [ 곡 카탈로그 검색 (iTunes/YT) ]      [ 로컬 음원: WAV / MP3 / FLAC / M4A ]
                   \                                       /
                    '--------------.       .--------------'
                                   v       v
@@ -82,7 +119,7 @@
       3초 즉시 재생  |                                | 격리 Spawn 워커 큐
       원곡 스트리밍  |                                | (MAX_CONCURRENT_JOBS = 1)
       + 600px 커버   |                                v
-      + LRCLIB 가사  |                    Demucs htdemucs_6s + BPM / Key
+      + LRCLIB 가사  |                    6-Stem Demucs (htdemucs_6s + BPM / Key)
                      |                    (저메모리 세그먼트 + MPS/gc 정리)
                      |                                |
                      |             +------------------+------------------+
@@ -91,19 +128,21 @@
                      |      6개 스템 WAV                      Dettato HD (30초 청크)
                      |    (재생 위치 유지하며               + Basic Pitch ONNX / DSP
                      |     6채널 믹서 전환)                + 기타 80Hz-3.5kHz 필터
-                     |                                     + 3단계 리드/리듬 분할
+                     |                                     + 퍼스트/세컨 기타 분할
                      |                                     + 드럼 대역 GM 변환
                      |                                                   |
                      +---------------------.      .----------------------'
                                            v      v
         +------------------+------------------+------------------+------------------+
-        | 6채널 WebAudio   | alphaTab 악보    | 캔버스 피아노롤  | 통합 멀티트랙    |
-        | 믹서 & 320k MP3  | & Viterbi DP 타브| & smplr 악보음   | .MID + DAW .ZIP  |
+        | 6채널 WebAudio   | alphaTab 악보    | 캔버스 피아노롤  | LRCLIB 싱크 가사 |
+        | 믹서 & 320k MP3  | & Viterbi DP 타브| & smplr 악보음   | & 멀티트랙 .MID  |
+        | 내보내기         | 뷰어             | 편집기           | + 6스템 DAW .ZIP |
         +------------------+------------------+------------------+------------------+
 ```
 
 | 계층 | 사용 기술 |
 | --- | --- |
+| **데스크톱 셸** | Tauri v2, Rust (`uv` 실시간 부트스트랩, `env_stamp.json`, `tauri-plugin-updater`, `tauri-plugin-process`) |
 | **백엔드 API** | FastAPI, Pydantic v2, Uvicorn (`--reload-exclude 'tmp/*'`) |
 | **작업 큐 · 캐시** | Python `multiprocessing` (`spawn`) 격리 워커, `MAX_CONCURRENT_JOBS = 1` FIFO 큐, SHA-256 디스크 캐시 |
 | **오디오 분리 · 분석** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), librosa, scipy, soundfile, ffmpeg/ffprobe |
@@ -113,18 +152,21 @@
 
 ---
 
-## 빠른 시작
+## 개발자 실행
+
+웹 개발 모드(Web Dev Mode)로 소스에서 직접 실행하는 방식도 100% 동일하게 지원됩니다.
 
 ### 사전 준비물
 
 - **Python 3.11**
 - **Node.js 18+** (`npm`)
 - **FFmpeg &amp; FFprobe** (`PATH` 등록 필수: macOS `brew install ffmpeg`, Linux `sudo apt install ffmpeg`, Windows `winget install Gyan.FFmpeg`)
+- **Rust 툴체인** *(선택: 로컬에서 `cargo` / Tauri 데스크톱 빌드를 직접 실행할 때만 필요)*
 
 ### macOS (Apple Silicon) &amp; Linux
 
 ```bash
-git clone https://github.com/<your-username>/lamina.git && cd lamina
+git clone https://github.com/zxlxn/lamina.git && cd lamina
 ./scripts/setup.sh     # .venv 생성, Python + npm 의존성 설치, 선택형 nmp.onnx 다운로드
 ./scripts/start.sh     # 백엔드(:8000) & 프론트엔드(:5173) 동시 실행 — http://localhost:5173 접속
 ```
@@ -132,6 +174,7 @@ git clone https://github.com/<your-username>/lamina.git && cd lamina
 ### Windows (NVIDIA CUDA / CPU)
 
 ```bat
+git clone https://github.com/zxlxn/lamina.git && cd lamina
 py -3.11 -m venv .venv && .venv\Scripts\activate
 pip install --upgrade pip && pip install -r backend\requirements.txt && npm --prefix frontend install
 python backend\scripts\download_basic_pitch_onnx.py
@@ -142,12 +185,14 @@ scripts\start.bat
 
 | 스크립트 | 운영체제 | 설명 |
 | --- | --- | --- |
-| [`scripts/setup.sh`](./scripts/setup.sh) | macOS / Linux | 최초 1회 설치 (`.venv`, pip 패키지, `npm install`, `nmp.onnx`) |
+| [`scripts/setup.sh`](./scripts/setup.sh) | macOS / Linux | 최초 1회 개발 환경 설치 (`.venv`, pip 패키지, `npm install`, `nmp.onnx`) |
 | [`scripts/start.sh`](./scripts/start.sh) | macOS / Linux | 포트 `8000`/`5173` 정리 후 백엔드·프론트엔드 동시 실행 (`Ctrl+C` 깔끔 종료) |
 | [`scripts/stop.sh`](./scripts/stop.sh) | macOS / Linux | 실행 중인 Uvicorn, Vite 및 잔여 워커 프로세스 안전 종료 |
 | [`scripts/clean-cache.sh`](./scripts/clean-cache.sh) | macOS / Linux | 서버 중단 여부 확인 후 `tmp/` 캐시 정리 및 확보 용량 출력 |
 | [`scripts/start.bat`](./scripts/start.bat) | Windows | 백엔드 창 및 Vite 프론트엔드 개발 서버 동시 실행 |
 | [`scripts/clean-cache.bat`](./scripts/clean-cache.bat) | Windows | 포트 `8000`/`5173` 유휴 확인 후 `tmp\` 런타임 디렉토리 정리 |
+
+데스크톱 앱 서명 키 발급, GitHub Secrets 설정 및 태그 릴리스 절차는 [`docs/RELEASE.md`](./docs/RELEASE.md)를 참고하세요.
 
 ---
 
@@ -181,6 +226,8 @@ UI 스크린샷을 [`docs/screenshots/`](./docs/screenshots/)에 저장한 뒤 �
 
 ```text
 lamina/
+├── .github/workflows/
+│   └── release-desktop.yml # macOS arm64 & Windows x64 Tauri v2 자동 릴리스 워크플로
 ├── backend/
 │   ├── app/
 │   │   ├── api/            # uploads, jobs (+ cancel/prioritize), audio, midi, catalog, library
@@ -195,14 +242,21 @@ lamina/
 │   ├── scripts/download_basic_pitch_onnx.py
 │   └── tests/              # pytest 단위 테스트 및 격리 워커 테스트
 ├── frontend/
-│   ├── public/             # Bravura 악보 폰트 & AOSP Sonivox 사운드폰트
+│   ├── public/             # lamina-logo.png, favicon.svg, Bravura 악보 폰트 & AOSP Sonivox 사운드폰트
 │   └── src/
 │       ├── audio/          # 동기화 6채널 WebAudio 믹서 엔진 + smplr MIDI 신스 엔진
-│       ├── components/     # FloatingHeader, LibraryDrawer, StemSidebar, ScoreTabViewer, PianoRollEditor, LyricsViewer
+│       ├── components/     # BootstrapScreen, UpdateBanner, FloatingHeader, LibraryDrawer, StemSidebar, ScoreTabViewer, PianoRollEditor, LyricsViewer
+│       ├── desktop/        # Tauri 런타임 감지, IPC 래퍼, resolveApiUrl()
 │       └── i18n/           # ko.ts, ja.ts, en.ts
-├── scripts/                # macOS/Linux/Windows 설치 · 실행 · 종료 · 캐시 정리 스크립트
+├── src-tauri/
+│   ├── src/                # lib.rs, main.rs, bootstrap.rs (uv 실시간 스트리밍), backend.rs (프로세스 관리)
+│   ├── icons/              # 생성된 PNG, macOS .icns, Windows .ico 아이콘 세트
+│   ├── Cargo.toml
+│   └── tauri.conf.json
+├── scripts/                # 브랜드 아이콘 생성기 + macOS/Linux/Windows 개발 스크립트
 └── docs/
-    ├── assets/             # 라이트/다크 SVG README 배너
+    ├── RELEASE.md          # 서명 키 생성, GitHub Secrets, 릴리스 태그 가이드
+    ├── assets/             # 라이트/다크 SVG README 히어로 배너
     └── screenshots/        # 스크린샷 배치 폴더
 ```
 
@@ -229,7 +283,7 @@ lamina/
   ```bash
   .venv/bin/pip install -r backend/requirements-roformer.txt
   ```
-- **환경 변수 (`LAMINA_` 접두사)**:
+- **환경 변수 (`LAMINA_` 접두사; 데스크톱 앱에서는 `app_data_dir` 경로로 자동 주입)**:
   - `LAMINA_TMP_DIR` — 업로드·캐시·작업 저장 경로 (기본값 `./tmp`)
   - `LAMINA_FFMPEG_BIN` / `LAMINA_FFPROBE_BIN` — 사용자 지정 FFmpeg 실행 경로
   - `LAMINA_BASIC_PITCH_ONNX_PATH` — `nmp.onnx` 모델 경로 (기본값 `~/.cache/lamina/models/nmp.onnx`)
@@ -237,6 +291,7 @@ lamina/
   ```bash
   .venv/bin/pytest -v -m "not integration" backend/tests
   npm --prefix frontend run build
+  cargo check --manifest-path src-tauri/Cargo.toml
   ```
 
 </details>
@@ -244,6 +299,7 @@ lamina/
 <details>
 <summary><strong>오픈소스 서드파티 크레딧</strong></summary>
 
+- **Tauri v2** (MIT / Apache-2.0) &amp; **uv** (`astral-sh/uv`, MIT / Apache-2.0)
 - **PyTorch &amp; torchaudio** (BSD-3-Clause)
 - **Demucs** (`htdemucs_6s`, MIT)
 - **Dettato** (`kobimusic/dettato`, Apache-2.0)

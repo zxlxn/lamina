@@ -1,35 +1,64 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lamina-banner-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/lamina-banner-light.svg" />
-  <img alt="Lamina" src="docs/assets/lamina-banner-light.svg" width="640" />
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lamina-banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/lamina-banner-light.svg" />
+    <img alt="Lamina" src="docs/assets/lamina-banner-light.svg" width="680" />
+  </picture>
+</p>
 
-<p><strong>Local 6-stem audio separation, Dettato HD transcription, guitar tablature, piano roll editor, and synced lyrics studio — zero cloud, zero TensorFlow.</strong></p>
+<p align="center">
+  <strong>Local 6-stem audio separation, Dettato HD transcription, guitar tablature, piano roll editor, and synced lyrics studio — zero cloud, zero TensorFlow.</strong>
+</p>
 
-<p>
+<p align="center">
   <strong>English</strong> &#183; <a href="./README.ko.md">한국어</a>
 </p>
 
-<p>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0F172A?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Python-3.11%2B-334155?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/React%2018-TypeScript-0F172A?style=flat-square&amp;logo=react&amp;logoColor=7DD3FC" alt="React 18 TypeScript" />
-  <img src="https://img.shields.io/badge/PyTorch-MPS%20%C2%B7%20CUDA%20%C2%B7%20CPU-334155?style=flat-square&amp;logo=pytorch&amp;logoColor=white" alt="PyTorch MPS CUDA CPU" />
-  <img src="https://img.shields.io/badge/TensorFlow-Zero%20Dependency-5EEAD4?style=flat-square&amp;labelColor=0F172A" alt="Zero TensorFlow" />
-  <img src="https://img.shields.io/badge/i18n-KO%20%C2%B7%20JA%20%C2%B7%20EN-7DD3FC?style=flat-square&amp;labelColor=0F172A" alt="KO JA EN" />
+<p align="center">
+  <a href="https://github.com/zxlxn/lamina/releases/latest">
+    <img src="https://img.shields.io/badge/Download_for_macOS-Apple_Silicon_.dmg-0F172A?style=for-the-badge&amp;logo=apple&amp;logoColor=5EEAD4" alt="Download for macOS (Apple Silicon .dmg)" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/zxlxn/lamina/releases/latest">
+    <img src="https://img.shields.io/badge/Download_for_Windows-x64_.exe-0F172A?style=for-the-badge&amp;logo=windows&amp;logoColor=7DD3FC" alt="Download for Windows (x64 .exe)" />
+  </a>
 </p>
 
-<p>
+<p align="center">
+  <a href="https://github.com/zxlxn/lamina/releases/latest"><img src="https://img.shields.io/github/v/release/zxlxn/lamina?style=flat-square&amp;label=Release&amp;color=54BEFA&amp;labelColor=0F172A" alt="Latest Release" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0F172A?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Tauri-v2-1E293B?style=flat-square&amp;logo=tauri&amp;logoColor=54BEFA" alt="Tauri v2" />
+  <img src="https://img.shields.io/badge/Python-3.11%2B-334155?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/React%2018-TypeScript-0F172A?style=flat-square&amp;logo=react&amp;logoColor=7DD3FC" alt="React 18 TypeScript" />
+  <img src="https://img.shields.io/badge/PyTorch-MPS%20%C2%B7%20CUDA-334155?style=flat-square&amp;logo=pytorch&amp;logoColor=white" alt="PyTorch MPS CUDA" />
+  <img src="https://img.shields.io/badge/TensorFlow-Zero-2FD9C1?style=flat-square&amp;labelColor=0F172A" alt="Zero TensorFlow" />
+  <img src="https://img.shields.io/badge/i18n-KO%20%C2%B7%20JA%20%C2%B7%20EN-8194F8?style=flat-square&amp;labelColor=0F172A" alt="KO JA EN" />
+</p>
+
+<p align="center">
+  <a href="#download">Download</a> &#183;
   <a href="#features">Features</a> &#183;
   <a href="#architecture">Architecture</a> &#183;
-  <a href="#quick-start">Quick Start</a> &#183;
-  <a href="#controls">Controls</a> &#183;
+  <a href="#dev-quick-start">Dev Quick Start</a> &#183;
   <a href="#license">License</a>
 </p>
 
 </div>
+
+---
+
+## Download
+
+| Platform | Installer | Hardware Acceleration | Release |
+| --- | --- | --- | --- |
+| **macOS** (Apple Silicon `arm64`) | `.dmg` | PyTorch **MPS** + ONNX Runtime CoreML/CPU | [Download macOS (.dmg)](https://github.com/zxlxn/lamina/releases/latest) |
+| **Windows** (64-bit `x64`) | `.exe` / `.msi` | PyTorch **CUDA (`cu124`)** (auto-detected via `nvidia-smi`) or CPU | [Download Windows (.exe)](https://github.com/zxlxn/lamina/releases/latest) |
+
+- **Zero Manual Python Setup**: On first launch, the Tauri v2 desktop app automatically acquires standalone [`uv`](https://github.com/astral-sh/uv), provisions Python 3.11, installs hardware-matched PyTorch and audio/score packages with a live progress bar, downloads `nmp.onnx`, and caches `env_stamp.json` so every subsequent launch starts in **1–2 seconds**.
+- **Selective In-App Updater**: Checks GitHub Releases quietly in the background and shows a non-intrusive notification bar (`Update` / `Later`) without interrupting active studio sessions.
+- **First-Run OS Tip (Unsigned Builds)**: On macOS, if Gatekeeper blocks opening, run `xattr -cr /Applications/Lamina.app` (or right-click → **Open**). On Windows SmartScreen, click **More info → Run anyway**.
 
 ---
 
@@ -39,11 +68,11 @@
   <tr>
     <td width="50%" valign="top">
       <strong>1. 6-Stem Separation &amp; Zero-Wait Mixer</strong><br />
-      Separates <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, and <code>Other</code> with Demucs <code>htdemucs_6s</code> (low-memory segmented MPS/CUDA/CPU inference + RoFormer option) and detects BPM/Key. Streams original audio within seconds and hot-swaps seamlessly to the 6-channel WebAudio mixer with <code>0–150%</code> faders, Mute/Solo, <code>No Vocals</code>/<code>No Guitar</code> presets, and 320 kbps MP3/WAV mixdown export.
+      Separates <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, and <code>Other</code> using Demucs <code>htdemucs_6s</code> (low-memory segmented MPS/CUDA/CPU inference + RoFormer option) and detects BPM/Key. Plays original audio within seconds and hot-swaps seamlessly to the 6-channel WebAudio mixer with <code>0–150%</code> faders, Mute/Solo, <code>No Vocals</code>/<code>No Guitar</code> presets, and 320 kbps MP3/WAV export.
     </td>
     <td width="50%" valign="top">
-      <strong>2. Dettato HD &amp; Twin Guitar Lead/Rhythm Split</strong><br />
-      Runs <code>kobimusic/dettato</code> Stage 1 <code>transcriber</code> + Stage 2 <code>evidence</code> across 30s chunks (<code>-48 dBFS</code> silence skip, <code>torch.inference_mode()</code>, fast Basic Pitch ONNX/DSP fallback). Pre-filters guitar stems (<code>80 Hz–3.5 kHz</code>), merges sustain splits (<code>&lt;= 40 ms</code>), and splits <code>guitar_lead</code> / <code>guitar_rhythm</code> via stereo L/C/R panning, chord-vs-melody heuristics, and 5-fret collision resolution.
+      <strong>2. Dettato HD &amp; Twin Guitar Split</strong><br />
+      Runs <code>kobimusic/dettato</code> Stage 1 <code>transcriber</code> + Stage 2 <code>evidence</code> across 30s chunks (<code>-48 dBFS</code> silence skip, <code>torch.inference_mode()</code>, fast Basic Pitch ONNX/DSP fallback). Pre-filters guitar stems (<code>80 Hz–3.5 kHz</code>), merges sustain splits (<code>&lt;= 40 ms</code>), and separates <code>guitar_lead</code> / <code>guitar_rhythm</code> via stereo L/C/R panning, chord-vs-melody heuristics, and 5-fret collision resolution.
     </td>
   </tr>
   <tr>
@@ -52,18 +81,18 @@
       Renders beat-interpolated <code>alphaTab</code> notation and tablature using a pure-Python Viterbi DP fretboard optimizer (6-string guitar / 4-string bass). Edit notes directly in a Retina HTML5 Canvas piano roll (multi-select delete, transpose, lead/rhythm transfer, undo) with RMS-matched <code>smplr</code> auditioning and atomic <code>PATCH</code> regeneration of <code>.mid</code> and DAW <code>.zip</code> packs.
     </td>
     <td width="50%" valign="top">
-      <strong>4. Catalog Search, Artwork &amp; LRCLIB Synced Lyrics</strong><br />
+      <strong>4. Catalog Search, Artwork &amp; LRCLIB Lyrics</strong><br />
       Searches Apple iTunes Search/Lookup (<code>KR/JP/US</code> auto-country) with Song/Album/Artist drill-down and resolves studio audio via <code>ytmusicapi</code> / <code>yt-dlp</code> (plus direct URL paste). Loads 600&#215;600 artwork and <code>lrclib.net</code> timestamped <code>.lrc</code> lyrics with center auto-scroll and click-to-seek navigation.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>5. Instant Library &amp; Single-Active Job Queue</strong><br />
+      <strong>5. Instant Library &amp; Single-Active Queue</strong><br />
       Reopens cached stems, MIDI, <code>notes.json</code>, covers, and lyrics in ~0.5s via the slide-over Library drawer. Enforces <code>MAX_CONCURRENT_JOBS = 1</code> in an isolated <code>spawn</code> FIFO queue with live per-track progress, chunk-calibrated ETA countdown, safe <strong>Run now</strong> preemption, and <strong>Cancel</strong> control.
     </td>
     <td width="50%" valign="top">
-      <strong>6. Trilingual UI &amp; Liquid Glass Studio</strong><br />
-      Ships with native <strong>KO / JA / EN</strong> localization (automatic browser detection + instant switch), fixed <code>100vh</code> floating Liquid Glass workspace layout, zero AI/debug clutter in consumer controls, and RFC 5987 UTF-8 safe file downloads.
+      <strong>6. Native Desktop App &amp; Selective Auto-Updater</strong><br />
+      Lightweight Tauri v2 shell isolates all writable data inside the OS <code>app_data_dir</code>, spawns FastAPI on an ephemeral localhost port, cleans up child process trees cleanly on exit, ships trilingual <strong>KO / JA / EN</strong> Liquid Glass UI, and offers optional one-click updates via <code>tauri-plugin-updater</code>.
     </td>
   </tr>
 </table>
@@ -73,7 +102,15 @@
 ## Architecture
 
 ```text
-  [ Apple iTunes / YouTube Search ]     [ Local Audio: WAV / MP3 / FLAC / M4A ]
++-----------------------------------------------------------------------------------+
+| Tauri v2 Thin Shell (macOS .app / Windows .exe)                                   |
+|  * First-Run uv Auto-Bootstrap (Python 3.11 -> PyTorch MPS/CUDA/CPU -> nmp.onnx)  |
+|  * env_stamp.json Fast Start (1-2s) + Ephemeral Port + Process-Group Cleanup      |
+|  * Selective Auto-Updater (latest.json -> optional download & relaunch)           |
++-----------------------------------------------------------------------------------+
+                                          |
+                                          v
+  [ Catalog Search (iTunes/YT) ]        [ Local Audio: WAV / MP3 / FLAC / M4A ]
                   \                                       /
                    '--------------.       .--------------'
                                   v       v
@@ -82,8 +119,8 @@
       Zero-Wait (<3s)|                                | Isolated Spawn Queue
       Original Audio |                                | (MAX_CONCURRENT_JOBS = 1)
       + 600px Cover  |                                v
-      + LRCLIB .lrc  |                    Demucs htdemucs_6s + BPM / Key
-                     |                    (Segmented MPS/CUDA/CPU + gc)
+      + LRCLIB .lrc  |                    6-Stem Demucs (htdemucs_6s + BPM / Key)
+                     |                    (Segmented MPS/CUDA/CPU + gc cleanup)
                      |                                |
                      |             +------------------+------------------+
                      |             |                                     |
@@ -91,19 +128,21 @@
                      |      6 WAV Stems                       Dettato HD (30s chunks)
                      |    (hot-swap preserving             + Basic Pitch ONNX / DSP
                      |     playback timestamp)             + Guitar 80Hz-3.5kHz Filter
-                     |                                     + 3-Stage Lead/Rhythm Split
+                     |                                     + Twin Guitar Lead/Rhythm Split
                      |                                     + GM Drum Band Detector
                      |                                                   |
                      +---------------------.      .----------------------'
                                            v      v
         +------------------+------------------+------------------+------------------+
-        | 6-Ch WebAudio    | alphaTab Score   | Canvas Piano     | Multitrack .MID  |
-        | Mixer + 320k MP3 | & Viterbi DP Tab | Roll + smplr     | + 6-Stem DAW.ZIP |
+        | 6-Ch WebAudio    | alphaTab Score   | Canvas Piano     | LRCLIB Lyrics &  |
+        | Mixer + 320k MP3 | & Viterbi DP Tab | Roll + smplr     | Multitrack .MID  |
+        | Export           | Viewer           | Editor           | + 6-Stem DAW.ZIP |
         +------------------+------------------+------------------+------------------+
 ```
 
 | Layer | Technologies |
 | --- | --- |
+| **Desktop Shell** | Tauri v2, Rust (`uv` real-time bootstrap, `env_stamp.json`, `tauri-plugin-updater`, `tauri-plugin-process`) |
 | **Backend API** | FastAPI, Pydantic v2, Uvicorn (`--reload-exclude 'tmp/*'`) |
 | **Orchestration & Cache** | Python `multiprocessing` (`spawn`) workers, `MAX_CONCURRENT_JOBS = 1` FIFO queue, SHA-256 disk cache |
 | **Separation & DSP** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), librosa, scipy, soundfile, ffmpeg/ffprobe |
@@ -113,18 +152,21 @@
 
 ---
 
-## Quick Start
+## Dev Quick Start
+
+Running directly from source in Web Dev Mode remains 100% supported alongside desktop builds.
 
 ### Prerequisites
 
 - **Python 3.11**
 - **Node.js 18+** (`npm`)
 - **FFmpeg & FFprobe** on `PATH` (`brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Linux, `winget install Gyan.FFmpeg` on Windows)
+- **Rust toolchain** *(optional, only required for local `cargo` / Tauri desktop builds)*
 
 ### macOS (Apple Silicon) & Linux
 
 ```bash
-git clone https://github.com/<your-username>/lamina.git && cd lamina
+git clone https://github.com/zxlxn/lamina.git && cd lamina
 ./scripts/setup.sh     # Creates .venv, installs Python + npm deps, fetches optional nmp.onnx
 ./scripts/start.sh     # Starts FastAPI (:8000) & Vite (:5173) — open http://localhost:5173
 ```
@@ -132,6 +174,7 @@ git clone https://github.com/<your-username>/lamina.git && cd lamina
 ### Windows (NVIDIA CUDA / CPU)
 
 ```bat
+git clone https://github.com/zxlxn/lamina.git && cd lamina
 py -3.11 -m venv .venv && .venv\Scripts\activate
 pip install --upgrade pip && pip install -r backend\requirements.txt && npm --prefix frontend install
 python backend\scripts\download_basic_pitch_onnx.py
@@ -142,12 +185,14 @@ scripts\start.bat
 
 | Script | Platform | Purpose |
 | --- | --- | --- |
-| [`scripts/setup.sh`](./scripts/setup.sh) | macOS / Linux | One-time environment setup (`.venv`, pip packages, `npm install`, `nmp.onnx`) |
+| [`scripts/setup.sh`](./scripts/setup.sh) | macOS / Linux | One-time dev environment setup (`.venv`, pip packages, `npm install`, `nmp.onnx`) |
 | [`scripts/start.sh`](./scripts/start.sh) | macOS / Linux | Clears ports `8000`/`5173`, launches backend + frontend, cleans up on `Ctrl+C` |
 | [`scripts/stop.sh`](./scripts/stop.sh) | macOS / Linux | Safely terminates active Uvicorn, Vite, and spawned worker processes |
 | [`scripts/clean-cache.sh`](./scripts/clean-cache.sh) | macOS / Linux | Verifies servers are stopped, then clears `tmp/` and reports freed disk space |
 | [`scripts/start.bat`](./scripts/start.bat) | Windows | Launches FastAPI backend window and Vite frontend dev server |
 | [`scripts/clean-cache.bat`](./scripts/clean-cache.bat) | Windows | Verifies ports `8000`/`5173` are idle, then clears `tmp\` runtime directories |
+
+For signing keys, GitHub Secrets, and tagged desktop release builds, see [`docs/RELEASE.md`](./docs/RELEASE.md).
 
 ---
 
@@ -181,6 +226,8 @@ Place UI captures inside [`docs/screenshots/`](./docs/screenshots/) and uncommen
 
 ```text
 lamina/
+├── .github/workflows/
+│   └── release-desktop.yml # macOS arm64 & Windows x64 Tauri v2 release matrix
 ├── backend/
 │   ├── app/
 │   │   ├── api/            # uploads, jobs (+ cancel/prioritize), audio, midi, catalog, library
@@ -195,14 +242,21 @@ lamina/
 │   ├── scripts/download_basic_pitch_onnx.py
 │   └── tests/              # Unit + isolated worker pytest suite
 ├── frontend/
-│   ├── public/             # Bravura notation fonts & AOSP Sonivox soundfonts
+│   ├── public/             # lamina-logo.png, favicon.svg, Bravura fonts & AOSP Sonivox soundfonts
 │   └── src/
 │       ├── audio/          # Synchronized 6-stem WebAudio engine + smplr MIDI synth
-│       ├── components/     # FloatingHeader, LibraryDrawer, StemSidebar, ScoreTabViewer, PianoRollEditor, LyricsViewer
+│       ├── components/     # BootstrapScreen, UpdateBanner, FloatingHeader, LibraryDrawer, StemSidebar, ScoreTabViewer, PianoRollEditor, LyricsViewer
+│       ├── desktop/        # Tauri runtime detection, IPC wrappers, resolveApiUrl()
 │       └── i18n/           # ko.ts, ja.ts, en.ts
-├── scripts/                # macOS/Linux/Windows setup, start/stop, and cache scripts
+├── src-tauri/
+│   ├── src/                # lib.rs, main.rs, bootstrap.rs (uv stream), backend.rs (process manager)
+│   ├── icons/              # Generated PNG, macOS .icns, Windows .ico suite
+│   ├── Cargo.toml
+│   └── tauri.conf.json
+├── scripts/                # Brand icon generator + macOS/Linux/Windows dev scripts
 └── docs/
-    ├── assets/             # Light & dark SVG README banners
+    ├── RELEASE.md          # Signing key, GitHub Secrets, and release tag guide
+    ├── assets/             # Light & dark SVG README hero banners
     └── screenshots/        # Documentation screenshots directory
 ```
 
@@ -229,7 +283,7 @@ lamina/
   ```bash
   .venv/bin/pip install -r backend/requirements-roformer.txt
   ```
-- **Environment variables** (`LAMINA_` prefix):
+- **Environment variables** (`LAMINA_` prefix; injected automatically under `app_data_dir` in Desktop builds):
   - `LAMINA_TMP_DIR` — storage path for uploads, cache, jobs, exports (default `./tmp`)
   - `LAMINA_FFMPEG_BIN` / `LAMINA_FFPROBE_BIN` — custom FFmpeg binary paths
   - `LAMINA_BASIC_PITCH_ONNX_PATH` — custom `nmp.onnx` path (default `~/.cache/lamina/models/nmp.onnx`)
@@ -237,6 +291,7 @@ lamina/
   ```bash
   .venv/bin/pytest -v -m "not integration" backend/tests
   npm --prefix frontend run build
+  cargo check --manifest-path src-tauri/Cargo.toml
   ```
 
 </details>
@@ -244,6 +299,7 @@ lamina/
 <details>
 <summary><strong>Third-Party Open-Source Credits</strong></summary>
 
+- **Tauri v2** (MIT / Apache-2.0) &amp; **uv** (`astral-sh/uv`, MIT / Apache-2.0)
 - **PyTorch &amp; torchaudio** (BSD-3-Clause)
 - **Demucs** (`htdemucs_6s`, MIT)
 - **Dettato** (`kobimusic/dettato`, Apache-2.0)
