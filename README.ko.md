@@ -68,11 +68,11 @@
   <tr>
     <td width="50%" valign="top">
       <strong>1. 고품질 6스템 음원 분리 &amp; 지연 없는 믹서</strong><br />
-      안정적인 기본 엔진 <code>HTDemucs 6s</code>(설정 &rarr; 베타에서 실험적 <code>BS-RoFormer-SW</code> 전환 지원)로 <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, <code>Other</code>를 분리하고 보수적 보컬·피아노 활성 판별과 2단계 BPM·비트 그리드·Key 분석(헤더 팝오버 수동 보정)을 수행합니다. 업로드 직후 원곡을 먼저 재생하다가 6채널 믹서(Mute/Solo, 320kbps MP3/WAV MR 저장)로 매끄럽게 전환됩니다.
+      안정적인 기본 엔진 <code>HTDemucs 6s</code>(설정 &rarr; 베타에서 실험적 <code>BS-RoFormer-SW</code> 전환 지원)로 <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, <code>Other</code>를 분리하고 보수적 보컬·피아노 활성 판별과 2단계 BPM · <code>Beat This!</code> 다운비트(마디 1박) · Key 분석(헤더 팝오버 수동 보정)을 수행합니다. 업로드 직후 원곡을 먼저 재생하다가 6채널 믹서(Mute/Solo, 320kbps MP3/WAV MR 저장)로 매끄럽게 전환됩니다.
     </td>
     <td width="50%" valign="top">
-      <strong>2. 3계층 퍼스트/세컨드 기타 분리 &amp; Dettato × Basic Pitch 앙상블</strong><br />
-      60-bin Full-Pitch CQT(<code>C2–B6</code>) 및 Mid/Side 분석으로 <code>unified</code> / <code>panned_twin</code> / <code>wide_rhythm_center_lead</code>를 판별하고, 45 ms 원자적 코드 블록은 <code>세컨드 기타</code>에, 솔로 선율은 <code>퍼스트 기타</code>에 배정하며 재분석 없이 <code>단일 기타 | 퍼스트·세컨드</code> 1클릭 전환을 지원합니다. <code>kobimusic/dettato</code>와 <code>Basic Pitch</code>(<code>nmp.onnx</code>) 교차 검증으로 디스토션 유령 배음을 억제합니다.
+      <strong>2. 악기별 전문 모델 분업 &amp; 기타 코드 사전 재채점</strong><br />
+      보컬·베이스 및 퍼스트 기타 솔로 교차 보정에는 단음 초정밀 <code>TorchFCPE</code>를, 클린·어쿠스틱 기타에는 선택형 <code>hf-midi-transcription</code>(<code>guitar-gaps.pth</code>)을, 디스토션 일렉기타에는 <code>Dettato × Basic Pitch</code> 앙상블과 유령 배음 억제를 적용합니다. 3계층 퍼스트/세컨드 분리, 기타 코드 사전 재채점(<code>maj7</code>/<code>sus4</code>/<code>add9</code> 보존) 및 재분석 없는 <code>단일 기타 | 퍼스트·세컨드</code> 1클릭 전환을 지원합니다.
     </td>
   </tr>
   <tr>
@@ -145,8 +145,8 @@
 | **데스크톱 셸** | Tauri v2, Rust (`uv` 증분 부트스트랩 + `torch` 핀 고정, `env_stamp.json`, `tauri-plugin-updater`, `tauri-plugin-process`) |
 | **백엔드 API** | FastAPI, Pydantic v2, Uvicorn (`--reload-exclude 'tmp/*'`) |
 | **작업 큐 · 캐시** | Python `multiprocessing` (`spawn`) 격리 워커, 일시정지 체크포인트 & 즉시 중단, `MAX_CONCURRENT_JOBS = 1` FIFO 큐, SHA-256 디스크 캐시 |
-| **오디오 분리 · 분석** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), `audio-separator` (`BS-RoFormer-SW`), librosa, scipy, soundfile, `static-ffmpeg` |
-| **MIDI · 타브 엔진** | `dettato`, `onnxruntime` (CUDA / DirectML / CPU), `pretty_midi`, Viterbi DP 운지 최적화 + AlphaTex 빌더 |
+| **오디오 분리 · 분석** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), `audio-separator` (`BS-RoFormer-SW`), `beat-this` (MIT), librosa, scipy, soundfile, `static-ffmpeg` |
+| **MIDI · 타브 엔진** | `torchfcpe` (MIT), `hf-midi-transcription` (선택 MIT), `dettato`, `onnxruntime` (CUDA / DirectML / CPU), `pretty_midi`, 코드 사전 재채점 + Viterbi DP + AlphaTex |
 | **검색 · 가사 연동** | Apple iTunes Search/Lookup API, `ytmusicapi`, `yt-dlp`, `lrclib.net` |
 | **프론트엔드 스튜디오** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas, 라이트 · 무채색 다크 테마 |
 
@@ -303,6 +303,8 @@ lamina/
 - **Tauri v2** (MIT / Apache-2.0) &amp; **uv** (`astral-sh/uv`, MIT / Apache-2.0)
 - **PyTorch &amp; torchaudio** (BSD-3-Clause)
 - **BS-RoFormer-SW** (`audio-separator`, MIT) &amp; **Demucs** (`htdemucs_6s`, MIT)
+- **Beat This!** (`CPJKU/beat_this`, MIT) &amp; **TorchFCPE** (MIT)
+- **hf-midi-transcription** (`guitar-gaps.pth`, MIT)
 - **Dettato** (`kobimusic/dettato`, Apache-2.0)
 - **Spotify Basic Pitch** (`nmp.onnx`, Apache-2.0) &amp; **ONNX Runtime** (MIT)
 - **alphaTab** (`@coderline/alphatab`, MPL-2.0)

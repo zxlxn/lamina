@@ -120,6 +120,7 @@ export interface SeparationResult {
   key_label: string;
   key_confidence: number;
   beat_times?: number[];
+  downbeat_times?: number[];
   downbeat_offset?: number;
   tuning_cents?: number;
   instrument_presence?: InstrumentPresenceReport | null;

@@ -204,12 +204,15 @@ def get_midi_alphatex(
             detail=f"Track '{track}' not present in MIDI job {job_id}",
         )
 
+    downbeat_times = [float(d) for d in (payload.get("downbeat_times") or [])]
+
     built = build_alphatex(
         notes=notes,
         track_name=track,
         bpm=bpm,
         title=base_name,
         tuning_id=tuning,
+        downbeat_times=downbeat_times or None,
     )
     return AlphaTexResponse(
         job_id=job_id,

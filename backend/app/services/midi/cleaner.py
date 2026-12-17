@@ -4,6 +4,7 @@ from bisect import bisect_left
 from typing import Literal
 
 from app.schemas import GuitarTone, MidiTrackName, QuantizeGrid
+from app.services.midi.guitar_chord_prior import rescore_guitar_chords
 from app.services.midi.guitar_preprocess import suppress_guitar_overtone_ghosts
 from app.services.midi.types import CleaningStats, NoteEvent
 
@@ -53,11 +54,20 @@ def _build_subbeat_grid(
     divisor: int,
     beat_times: list[float] | None,
     downbeat_offset: float,
+    downbeat_times: list[float] | None = None,
 ) -> list[float]:
     effective_bpm = bpm if bpm > 0.0 else 120.0
     beat_dur = 60.0 / effective_bpm
     sub_step = beat_dur / float(divisor)
     max_time = max((n.end for n in notes), default=0.0) + beat_dur * 2.0
+
+    clean_downbeats = sorted(
+        float(d) for d in (downbeat_times or []) if d >= 0.0
+    )
+    dedup_downbeats: list[float] = []
+    for d in clean_downbeats:
+        if not dedup_downbeats or d - dedup_downbeats[-1] > 0.25:
+            dedup_downbeats.append(d)
 
     clean_beats = sorted(float(b) for b in (beat_times or []) if b >= 0.0)
     # Deduplicate near-identical beats
@@ -66,11 +76,40 @@ def _build_subbeat_grid(
         if not dedup_beats or b - dedup_beats[-1] > 0.08:
             dedup_beats.append(b)
 
+    if dedup_downbeats:
+        if len(dedup_beats) >= 2:
+            # Anchor nearest beats to Beat This! downbeats within 45 ms
+            anchored = list(dedup_beats)
+            for db in dedup_downbeats:
+                nearest_idx = min(range(len(anchored)), key=lambda i: abs(anchored[i] - db))
+                if abs(anchored[nearest_idx] - db) <= 0.045:
+                    anchored[nearest_idx] = db
+                else:
+                    anchored.append(db)
+            anchored.sort()
+            dedup_beats = []
+            for b in anchored:
+                if not dedup_beats or b - dedup_beats[-1] > 0.08:
+                    dedup_beats.append(b)
+        elif len(dedup_downbeats) >= 2:
+            # Interpolate 4 beats per downbeat bar interval
+            interp_beats: list[float] = []
+            for i in range(len(dedup_downbeats) - 1):
+                d0, d1 = dedup_downbeats[i], dedup_downbeats[i + 1]
+                for beat_sub in range(4):
+                    interp_beats.append(d0 + (d1 - d0) * (beat_sub / 4.0))
+            interp_beats.append(dedup_downbeats[-1])
+            dedup_beats = interp_beats
+
     if len(dedup_beats) < 2:
         anchor = (
             dedup_beats[0]
             if len(dedup_beats) == 1
-            else max(0.0, float(downbeat_offset))
+            else (
+                dedup_downbeats[0]
+                if dedup_downbeats
+                else max(0.0, float(downbeat_offset))
+            )
         )
         grid: list[float] = []
         t = anchor
@@ -142,6 +181,7 @@ def clean_notes(
     beat_times: list[float] | None = None,
     downbeat_offset: float = 0.0,
     guitar_tone: GuitarTone | None = None,
+    downbeat_times: list[float] | None = None,
 ) -> tuple[list[NoteEvent], CleaningStats]:
     """Apply tone-aware ghost filtering, overtone suppression, beat-grid quantization, and key snapping."""
     raw_count = len(notes)
@@ -156,6 +196,9 @@ def clean_notes(
             working_input, tone=guitar_tone
         )
         removed_ghosts += removed_harmonics
+    if is_guitar_track:
+        working_input, chord_stats = rescore_guitar_chords(working_input)
+        removed_ghosts += chord_stats.get("removed", 0)
 
     min_dur_sec = max(0.0, ghost_note_min_ms / 1000.0)
     vel_thresh = 18
@@ -196,6 +239,7 @@ def clean_notes(
             divisor=divisor,
             beat_times=beat_times,
             downbeat_offset=downbeat_offset,
+            downbeat_times=downbeat_times,
         )
         q_notes: list[NoteEvent] = []
         for note in working:

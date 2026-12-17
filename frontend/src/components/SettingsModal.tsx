@@ -40,6 +40,9 @@ type SettingsTab = "appearance" | "engine" | "storage" | "beta" | "about";
 const OPEN_SOURCE_CREDITS: Array<{ name: string; license: string }> = [
   { name: "Demucs", license: "MIT" },
   { name: "BS-RoFormer-SW", license: "MIT" },
+  { name: "Beat This!", license: "MIT" },
+  { name: "TorchFCPE", license: "MIT" },
+  { name: "hf-midi-transcription", license: "MIT" },
   { name: "Dettato", license: "Apache-2.0" },
   { name: "Basic Pitch", license: "Apache-2.0" },
   { name: "alphaTab", license: "MPL-2.0" },
@@ -162,7 +165,7 @@ export function SettingsModal({
       } else {
         setUpdateMsg(
           format(messages.settings.upToDate, {
-            version: hardware?.app_version || "1.1.0",
+            version: hardware?.app_version || "1.2.0",
           }),
         );
       }
@@ -536,7 +539,7 @@ export function SettingsModal({
                       {messages.settings.versionLabel}
                     </span>
                     <span className="settings-hw-val mono-num">
-                      Lamina v{hardware?.app_version ?? "1.1.0"}
+                      Lamina v{hardware?.app_version ?? "1.2.0"}
                     </span>
                   </div>
                   <div className="settings-hw-item">

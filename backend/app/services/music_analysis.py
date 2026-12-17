@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import gc
+import importlib.util
+import logging
+import os
 import subprocess
 from pathlib import Path
 from typing import Literal, Mapping
@@ -9,8 +12,10 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
+from app.config import resolve_ffmpeg_bin, resolve_torch_device, subprocess_hidden_kwargs
 from app.schemas import MusicAnalysisResult
+
+logger = logging.getLogger(__name__)
 
 _PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -253,12 +258,60 @@ def analyze_bpm_and_key(
         gc.collect()
 
 
+def _track_beats_with_beat_this(
+    rhythm_y: np.ndarray,
+    sr: int,
+) -> tuple[list[float], list[float]] | None:
+    """Estimate beats and bar downbeats with CPJKU Beat This! (MIT, dbn=False)."""
+    if rhythm_y.size == 0 or importlib.util.find_spec("beat_this") is None:
+        return None
+    tracker = None
+    try:
+        import torch
+        from beat_this.inference import Audio2Beats
+
+        hub_dir = Path(os.environ.get("LAMINA_TMP_DIR", "tmp")) / "models" / "torch_hub"
+        hub_dir.mkdir(parents=True, exist_ok=True)
+        torch.hub.set_dir(str(hub_dir))
+
+        device = resolve_torch_device()
+        try:
+            tracker = Audio2Beats(checkpoint_path="final0", device=device, dbn=False)
+            beats, downbeats = tracker(rhythm_y, sr)
+        except Exception:
+            if device != "cpu":
+                tracker = Audio2Beats(checkpoint_path="final0", device="cpu", dbn=False)
+                beats, downbeats = tracker(rhythm_y, sr)
+            else:
+                raise
+
+        clean_beats = sorted(
+            round(float(b), 4) for b in beats if np.isfinite(b) and float(b) >= 0.0
+        )
+        clean_downbeats = sorted(
+            round(float(d), 4) for d in downbeats if np.isfinite(d) and float(d) >= 0.0
+        )
+        if len(clean_beats) < 2 and len(clean_downbeats) < 2:
+            return None
+        return clean_beats, clean_downbeats
+    except Exception as exc:
+        logger.warning(
+            "Beat This! tracking failed (%s: %s); falling back to librosa",
+            type(exc).__name__,
+            exc,
+        )
+        return None
+    finally:
+        del tracker
+        gc.collect()
+
+
 def refine_music_analysis_from_stems(
     stem_paths: Mapping[str, Path],
     ffmpeg_bin: str = "ffmpeg",
     max_seconds: float = 240.0,
 ) -> MusicAnalysisResult:
-    """Stage-2 high-precision BPM/beat-grid + tuning-aware Key analysis on separated stems."""
+    """Stage-2 high-precision BPM/beat-grid + Beat This! downbeats + tuning-aware Key analysis."""
     sr = 22050
     hop_length = 512
     rhythm_y: np.ndarray | None = None
@@ -268,7 +321,7 @@ def refine_music_analysis_from_stems(
     bass_chroma: np.ndarray | None = None
 
     try:
-        # 1) Rhythm BPM + Beat Grid from drums + bass stems
+        # 1) Rhythm BPM + Beat Grid + Downbeats from drums + bass stems
         rhythm_y = _mix_weighted_stems(
             stem_paths,
             [("drums", 0.65), ("bass", 0.35)],
@@ -286,64 +339,94 @@ def refine_music_analysis_from_stems(
             )
 
         beat_times: list[float] = []
+        downbeat_times: list[float] = []
         downbeat_offset = 0.0
         bpm_val = 0.0
 
         if rhythm_y is not None and rhythm_y.size > 0:
-            onset_env = librosa.onset.onset_strength(
-                y=rhythm_y, sr=sr, hop_length=hop_length
-            )
-            tempo_raw, beat_frames = librosa.beat.beat_track(
-                onset_envelope=onset_env,
-                sr=sr,
-                hop_length=hop_length,
-                trim=False,
-            )
-            if isinstance(tempo_raw, np.ndarray):
-                raw_bpm = float(tempo_raw.flat[0]) if tempo_raw.size > 0 else 0.0
+            bt_result = _track_beats_with_beat_this(rhythm_y, sr)
+            if bt_result is not None:
+                bt_beats, bt_downbeats = bt_result
+                raw_bpm = 0.0
+                if len(bt_beats) >= 3:
+                    ibis = np.diff(bt_beats)
+                    valid_ibis = ibis[ibis > 0.15]
+                    if valid_ibis.size > 0:
+                        raw_bpm = 60.0 / float(np.median(valid_ibis))
+                elif len(bt_downbeats) >= 2:
+                    bar_ibis = np.diff(bt_downbeats)
+                    valid_bar_ibis = bar_ibis[bar_ibis > 0.6]
+                    if valid_bar_ibis.size > 0:
+                        raw_bpm = (4.0 * 60.0) / float(np.median(valid_bar_ibis))
+
+                bpm_val = normalize_octave_bpm(raw_bpm) if raw_bpm > 0.0 else 0.0
+                beat_times = _adjust_beat_times_for_octave(bt_beats, raw_bpm, bpm_val)
+                downbeat_times = bt_downbeats
+                if downbeat_times:
+                    downbeat_offset = round(float(downbeat_times[0]), 4)
+                elif beat_times:
+                    downbeat_offset = round(float(beat_times[0]), 4)
             else:
-                raw_bpm = float(tempo_raw)
-
-            raw_beats = (
-                librosa.frames_to_time(
-                    beat_frames, sr=sr, hop_length=hop_length
-                ).tolist()
-                if len(beat_frames) > 0
-                else []
-            )
-            if len(raw_beats) >= 3:
-                ibis = np.diff(raw_beats)
-                valid_ibis = ibis[ibis > 0.15]
-                if valid_ibis.size > 0:
-                    med_ibi = float(np.median(valid_ibis))
-                    if med_ibi > 0.0:
-                        raw_bpm = 60.0 / med_ibi
-
-            bpm_val = normalize_octave_bpm(raw_bpm) if raw_bpm > 0.0 else 0.0
-            beat_times = _adjust_beat_times_for_octave(raw_beats, raw_bpm, bpm_val)
-
-            if len(beat_frames) > 0 and onset_env.size > 0:
-                first_four = beat_frames[:4]
-                strongest_idx = int(
-                    max(
-                        range(len(first_four)),
-                        key=lambda i: float(
-                            onset_env[min(onset_env.size - 1, int(first_four[i]))]
-                        ),
-                    )
+                onset_env = librosa.onset.onset_strength(
+                    y=rhythm_y, sr=sr, hop_length=hop_length
                 )
-                downbeat_offset = round(
-                    float(
-                        librosa.frames_to_time(
-                            int(first_four[strongest_idx]),
-                            sr=sr,
-                            hop_length=hop_length,
+                tempo_raw, beat_frames = librosa.beat.beat_track(
+                    onset_envelope=onset_env,
+                    sr=sr,
+                    hop_length=hop_length,
+                    trim=False,
+                )
+                if isinstance(tempo_raw, np.ndarray):
+                    raw_bpm = float(tempo_raw.flat[0]) if tempo_raw.size > 0 else 0.0
+                else:
+                    raw_bpm = float(tempo_raw)
+
+                raw_beats = (
+                    librosa.frames_to_time(
+                        beat_frames, sr=sr, hop_length=hop_length
+                    ).tolist()
+                    if len(beat_frames) > 0
+                    else []
+                )
+                if len(raw_beats) >= 3:
+                    ibis = np.diff(raw_beats)
+                    valid_ibis = ibis[ibis > 0.15]
+                    if valid_ibis.size > 0:
+                        med_ibi = float(np.median(valid_ibis))
+                        if med_ibi > 0.0:
+                            raw_bpm = 60.0 / med_ibi
+
+                bpm_val = normalize_octave_bpm(raw_bpm) if raw_bpm > 0.0 else 0.0
+                beat_times = _adjust_beat_times_for_octave(raw_beats, raw_bpm, bpm_val)
+
+                if len(beat_frames) > 0 and onset_env.size > 0:
+                    first_four = beat_frames[:4]
+                    strongest_idx = int(
+                        max(
+                            range(len(first_four)),
+                            key=lambda i: float(
+                                onset_env[min(onset_env.size - 1, int(first_four[i]))]
+                            ),
                         )
-                    ),
-                    4,
-                )
-            elif beat_times:
-                downbeat_offset = round(float(beat_times[0]), 4)
+                    )
+                    downbeat_offset = round(
+                        float(
+                            librosa.frames_to_time(
+                                int(first_four[strongest_idx]),
+                                sr=sr,
+                                hop_length=hop_length,
+                            )
+                        ),
+                        4,
+                    )
+                    if beat_times:
+                        start_idx = min(strongest_idx, len(beat_times) - 1)
+                        downbeat_times = [
+                            round(float(b), 4) for b in beat_times[start_idx::4]
+                        ]
+                elif beat_times:
+                    downbeat_offset = round(float(beat_times[0]), 4)
+                    downbeat_times = [round(float(b), 4) for b in beat_times[::4]]
 
         # 2) Key from harmonic stems (guitar + piano + bass, excluding drums & vocals)
         harm_y = _mix_weighted_stems(
@@ -424,16 +507,24 @@ def refine_music_analysis_from_stems(
                         cadence_start = max(0, int(round(n_frames * 0.85)))
                         frame_weights[:intro_end] += 1.25
                         frame_weights[cadence_start:] += 1.50
-                        if beat_times:
+                        if beat_times or downbeat_times:
                             frame_times = librosa.frames_to_time(
                                 np.arange(n_frames), sr=sr, hop_length=hop_length
                             )
-                            beat_arr = np.asarray(beat_times, dtype=np.float64)
-                            nearest_dist = np.min(
-                                np.abs(frame_times[:, None] - beat_arr[None, :]),
-                                axis=1,
-                            )
-                            frame_weights[nearest_dist <= 0.08] += 1.25
+                            if beat_times:
+                                beat_arr = np.asarray(beat_times, dtype=np.float64)
+                                nearest_dist = np.min(
+                                    np.abs(frame_times[:, None] - beat_arr[None, :]),
+                                    axis=1,
+                                )
+                                frame_weights[nearest_dist <= 0.08] += 1.25
+                            if downbeat_times:
+                                db_arr = np.asarray(downbeat_times, dtype=np.float64)
+                                nearest_db = np.min(
+                                    np.abs(frame_times[:, None] - db_arr[None, :]),
+                                    axis=1,
+                                )
+                                frame_weights[nearest_db <= 0.08] += 1.50
                         weighted_bass = np.sum(
                             bass_chroma * frame_weights[None, :], axis=1
                         )
@@ -470,6 +561,7 @@ def refine_music_analysis_from_stems(
             key_label=f"{best_tonic} {best_mode}",
             key_confidence=round(confidence, 3),
             beat_times=beat_times,
+            downbeat_times=downbeat_times,
             downbeat_offset=downbeat_offset,
             tuning_cents=tuning_cents,
         )

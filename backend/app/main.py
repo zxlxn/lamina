@@ -44,7 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Lamina Studio API",
-        version="1.1.0",
+        version="1.2.0",
         lifespan=lifespan,
     )
 

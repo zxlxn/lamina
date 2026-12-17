@@ -68,11 +68,11 @@
   <tr>
     <td width="50%" valign="top">
       <strong>1. 6-Stem Separation &amp; Zero-Wait Mixer</strong><br />
-      Separates <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, and <code>Other</code> using stable <code>HTDemucs 6s</code> by default (with experimental <code>BS-RoFormer-SW</code> available in Settings &rarr; Beta), conservative level-based vocal/piano presence preservation, and two-stage BPM / Beat Grid / Key analysis (with manual popover adjustment). Plays original audio immediately and hot-swaps seamlessly to the 6-channel WebAudio mixer with <code>0–150%</code> faders, Mute/Solo, and 320 kbps MP3/WAV export.
+      Separates <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, and <code>Other</code> using stable <code>HTDemucs 6s</code> by default (with experimental <code>BS-RoFormer-SW</code> available in Settings &rarr; Beta), conservative level-based vocal/piano presence preservation, and two-stage BPM / Beat Grid / Bar Downbeat (<code>Beat This!</code>) / Key analysis (with manual popover adjustment). Plays original audio immediately and hot-swaps seamlessly to the 6-channel WebAudio mixer with <code>0–150%</code> faders, Mute/Solo, and 320 kbps MP3/WAV export.
     </td>
     <td width="50%" valign="top">
-      <strong>2. 3-Layer First/Second Guitar Split &amp; Dettato × Basic Pitch Ensemble</strong><br />
-      Classifies guitar stems across 60-bin full-pitch CQT (<code>C2–B6</code>) and Mid/Side energy into <code>unified</code>, <code>panned_twin</code>, or <code>wide_rhythm_center_lead</code> mixes, preserves 45 ms Atomic Chord Units in <code>Second Guitar</code> while routing sustaining solos to <code>First Guitar</code>, and provides a 1-click <code>Single Guitar | First &amp; Second</code> tab toggle with zero re-transcription. Combines <code>kobimusic/dettato</code> with <code>Basic Pitch</code> (<code>nmp.onnx</code>) to suppress distortion overtone ghosts.
+      <strong>2. Specialist MIDI Routing &amp; Guitar Chord Prior</strong><br />
+      Routes each instrument to its specialist MIT/Apache engine: <code>TorchFCPE</code> monophonic F0 contour for vocals, bass, and First Guitar solo cross-correction; optional <code>hf-midi-transcription</code> (<code>guitar-gaps.pth</code>) for clean/acoustic guitar; and <code>Dettato × Basic Pitch</code> with overtone suppression for distorted electric guitar. Combines 3-layer First/Second Guitar separation, Guitar Chord Prior voicing rescoring (keeping <code>maj7</code>/<code>sus4</code>/<code>add9</code> tensions), and a 1-click <code>Single Guitar | First &amp; Second</code> tab toggle.
     </td>
   </tr>
   <tr>
@@ -145,8 +145,8 @@
 | **Desktop Shell** | Tauri v2, Rust (`uv` incremental bootstrap + `torch` constraints, `env_stamp.json`, `tauri-plugin-updater`, `tauri-plugin-process`) |
 | **Backend API** | FastAPI, Pydantic v2, Uvicorn (`--reload-exclude 'tmp/*'`) |
 | **Orchestration & Cache** | Python `multiprocessing` (`spawn`) workers, checkpoint Pause/Resume & fast Cancel, `MAX_CONCURRENT_JOBS = 1` FIFO queue, SHA-256 disk cache |
-| **Separation & DSP** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), `audio-separator` (`BS-RoFormer-SW`), librosa, scipy, soundfile, `static-ffmpeg` |
-| **MIDI & Tab Engine** | `dettato`, `onnxruntime` (CUDA / DirectML / CPU), `pretty_midi`, pure-Python Viterbi fretboard optimizer + AlphaTex builder |
+| **Separation & DSP** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), `audio-separator` (`BS-RoFormer-SW`), `beat-this` (MIT), librosa, scipy, soundfile, `static-ffmpeg` |
+| **MIDI & Tab Engine** | `torchfcpe` (MIT), `hf-midi-transcription` (optional MIT), `dettato`, `onnxruntime` (CUDA / DirectML / CPU), `pretty_midi`, chord prior + Viterbi fretboard optimizer + AlphaTex |
 | **Catalog & Lyrics** | Apple iTunes Search/Lookup API, `ytmusicapi`, `yt-dlp`, `lrclib.net` |
 | **Frontend Studio** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas, Light / Neutral Charcoal Dark themes |
 
@@ -303,6 +303,8 @@ lamina/
 - **Tauri v2** (MIT / Apache-2.0) &amp; **uv** (`astral-sh/uv`, MIT / Apache-2.0)
 - **PyTorch &amp; torchaudio** (BSD-3-Clause)
 - **BS-RoFormer-SW** (`audio-separator`, MIT) &amp; **Demucs** (`htdemucs_6s`, MIT)
+- **Beat This!** (`CPJKU/beat_this`, MIT) &amp; **TorchFCPE** (MIT)
+- **hf-midi-transcription** (`guitar-gaps.pth`, MIT)
 - **Dettato** (`kobimusic/dettato`, Apache-2.0)
 - **Spotify Basic Pitch** (`nmp.onnx`, Apache-2.0) &amp; **ONNX Runtime** (MIT)
 - **alphaTab** (`@coderline/alphatab`, MPL-2.0)

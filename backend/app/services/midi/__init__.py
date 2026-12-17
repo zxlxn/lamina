@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, Callable, Literal
@@ -15,6 +16,10 @@ from app.schemas import (
     StemName,
 )
 from app.services.cache import write_json_atomic
+from app.services.midi.clean_guitar_transcriber import (
+    is_hf_midi_available,
+    transcribe_clean_guitar_hf,
+)
 from app.services.midi.cleaner import (
     NO_DEFAULT_KEY_SNAP_TRACKS,
     clean_notes,
@@ -34,6 +39,13 @@ from app.services.midi.exporter import (
     write_notes_json,
     write_single_track_midi,
 )
+from app.services.midi.fcpe_transcriber import (
+    FCPE_SR,
+    correct_guitar_solo_with_fcpe,
+    extract_fcpe_f0,
+    is_fcpe_available,
+    transcribe_monophonic_fcpe,
+)
 from app.services.midi.guitar_ensemble import ensemble_validate_guitar_notes
 from app.services.midi.guitar_preprocess import (
     classify_guitar_tone,
@@ -48,6 +60,8 @@ from app.services.midi.multi_guitar_split import (
 )
 from app.services.midi.pitched_transcriber import transcribe_pitched
 from app.services.midi.types import NoteEvent
+
+logger = logging.getLogger(__name__)
 from app.services.separation.base import cleanup_memory
 
 ProgressCallback = Callable[[float, str], None]
@@ -147,6 +161,7 @@ def run_midi_transcription_pipeline(
     on_progress: ProgressCallback | None = None,
     on_unit_progress: UnitProgressCallback | None = None,
     beat_times: list[float] | None = None,
+    downbeat_times: list[float] | None = None,
     downbeat_offset: float = 0.0,
     checkpoint_path: Path | None = None,
     pause_flag_path: Path | None = None,
@@ -297,6 +312,57 @@ def run_midi_transcription_pipeline(
             cur_prog["chunks"][str(chunk_idx)] = _serialize_notes(chunk_notes)
             _save_checkpoint()
 
+        if options.midi_engine == "dettato" and stem_for_bounds in ("vocals", "bass") and is_fcpe_available():
+            try:
+                if _should_pause():
+                    raise JobPausedException(f"Transcription paused before {stem_for_bounds}")
+                notes, backend, detail = transcribe_monophonic_fcpe(
+                    audio_path=audio_path,
+                    stem_name=stem_for_bounds,
+                    ffmpeg_bin=ffmpeg_bin,
+                )
+                del preloaded_arr
+                checkpoint["in_progress"] = None
+                if on_progress:
+                    on_progress(p_end, stage_label)
+                return notes, backend, detail
+            except JobPausedException:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "TorchFCPE failed on %s (%s: %s); falling back to Dettato",
+                    stem_for_bounds,
+                    type(exc).__name__,
+                    exc,
+                )
+
+        if (
+            options.midi_engine == "dettato"
+            and stem_for_bounds == "guitar"
+            and detected_guitar_tone == "clean_acoustic"
+            and is_hf_midi_available()
+        ):
+            try:
+                if _should_pause():
+                    raise JobPausedException("Transcription paused before clean guitar HF")
+                notes, backend, detail = transcribe_clean_guitar_hf(
+                    audio_path=audio_path,
+                    ffmpeg_bin=ffmpeg_bin,
+                )
+                del preloaded_arr
+                checkpoint["in_progress"] = None
+                if on_progress:
+                    on_progress(p_end, stage_label)
+                return notes, backend, detail
+            except JobPausedException:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "hf-midi-transcription failed on clean guitar (%s: %s); falling back to Dettato",
+                    type(exc).__name__,
+                    exc,
+                )
+
         if dettato_runner is not None and stem_for_bounds in DETTATO_PRECISION_STEMS:
             if preloaded_arr is not None:
                 y_arr, sr_val = preloaded_arr
@@ -382,8 +448,11 @@ def run_midi_transcription_pipeline(
 
     try:
         if dettato_runner is not None:
+            fcpe_ready = is_fcpe_available()
             for stem, _ps, _pe, _st in pitched_steps:
                 if stem not in DETTATO_PRECISION_STEMS or stem in effective_skip_stems:
+                    continue
+                if fcpe_ready and stem in ("vocals", "bass"):
                     continue
                 if stem == "guitar" and has_stereo_guitar_split:
                     for side_path in (guitar_left_wav, guitar_right_wav):
@@ -504,6 +573,32 @@ def run_midi_transcription_pipeline(
                 lead_notes, rhythm_notes, collisions = rebalance_guitar_roles(
                     lead_raw, rhythm_raw
                 )
+                fcpe_solo_fixes = 0
+                if (
+                    options.midi_engine == "dettato"
+                    and lead_notes
+                    and is_fcpe_available()
+                ):
+                    try:
+                        lead_wav = (
+                            guitar_left_wav
+                            if lead_side == "left"
+                            else guitar_right_wav
+                        )
+                        y_lead = load_mono_16k(lead_wav, ffmpeg_bin=ffmpeg_bin)
+                        f0_lead, hop_sec, _b = extract_fcpe_f0(
+                            y_lead, sr=FCPE_SR, f0_min=75.0, f0_max=1320.0
+                        )
+                        lead_notes, fcpe_solo_fixes = correct_guitar_solo_with_fcpe(
+                            lead_notes, f0_lead, hop_sec=hop_sec
+                        )
+                        del y_lead
+                    except Exception as exc:
+                        logger.warning(
+                            "TorchFCPE solo correction failed (%s: %s); keeping original lead notes",
+                            type(exc).__name__,
+                            exc,
+                        )
                 raw_tracks["guitar_lead"] = lead_notes
                 raw_tracks["guitar_rhythm"] = rhythm_notes
                 completed_stems.pop("guitar_left_tmp", None)
@@ -519,6 +614,7 @@ def run_midi_transcription_pipeline(
                     "archetype": guitar_mix_archetype,
                     "lead_side": lead_side,
                     "collision_clusters": collisions,
+                    "fcpe_solo_fixes": fcpe_solo_fixes,
                     "effective_guitar_count": 2,
                     "guitar_tone": detected_guitar_tone or "clean_acoustic",
                 }
@@ -572,10 +668,32 @@ def run_midi_transcription_pipeline(
                     )
                 )
                 if is_dual_bar:
+                    fcpe_solo_fixes = 0
+                    if (
+                        options.midi_engine == "dettato"
+                        and lead_notes
+                        and is_fcpe_available()
+                    ):
+                        try:
+                            y_g = load_mono_16k(stem_paths["guitar"], ffmpeg_bin=ffmpeg_bin)
+                            f0_g, hop_sec, _b = extract_fcpe_f0(
+                                y_g, sr=FCPE_SR, f0_min=75.0, f0_max=1320.0
+                            )
+                            lead_notes, fcpe_solo_fixes = correct_guitar_solo_with_fcpe(
+                                lead_notes, f0_g, hop_sec=hop_sec
+                            )
+                            del y_g
+                        except Exception as exc:
+                            logger.warning(
+                                "TorchFCPE unified solo correction failed (%s: %s)",
+                                type(exc).__name__,
+                                exc,
+                            )
                     guitar_split_stats = {
                         **split_meta,
                         "split_strategy": "unified_bar_split",
                         "archetype": guitar_mix_archetype,
+                        "fcpe_solo_fixes": fcpe_solo_fixes,
                         "effective_guitar_count": 2,
                         "guitar_tone": detected_guitar_tone or "clean_acoustic",
                     }
@@ -665,6 +783,7 @@ def run_midi_transcription_pipeline(
             is_drum=is_drum,
             track_name=track_name,
             beat_times=beat_times,
+            downbeat_times=downbeat_times,
             downbeat_offset=downbeat_offset,
             guitar_tone=(
                 detected_guitar_tone
@@ -716,6 +835,12 @@ def run_midi_transcription_pipeline(
         "dettato_cuda",
         "dettato_mps",
         "dettato_cpu",
+        "hf_guitar_cuda",
+        "hf_guitar_mps",
+        "hf_guitar_cpu",
+        "fcpe_cuda",
+        "fcpe_mps",
+        "fcpe_cpu",
         "onnx_cuda",
         "onnx_dml",
         "onnx_coreml",
@@ -739,6 +864,8 @@ def run_midi_transcription_pipeline(
             "key_tonic": key_tonic,
             "key_mode": key_mode,
             "key_label": key_label,
+            "downbeat_times": downbeat_times or [],
+            "downbeat_offset": downbeat_offset,
             "backend": primary_backend,
             "options": options.model_dump(),
         },

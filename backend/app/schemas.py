@@ -33,6 +33,12 @@ MidiBackendType = Literal[
     "dettato_cuda",
     "dettato_mps",
     "dettato_cpu",
+    "fcpe_cuda",
+    "fcpe_mps",
+    "fcpe_cpu",
+    "hf_guitar_cuda",
+    "hf_guitar_mps",
+    "hf_guitar_cpu",
     "onnx_cuda",
     "onnx_dml",
     "onnx_coreml",
@@ -78,6 +84,7 @@ class MusicAnalysisResult(BaseModel):
     key_label: str
     key_confidence: float
     beat_times: list[float] = Field(default_factory=list)
+    downbeat_times: list[float] = Field(default_factory=list)
     downbeat_offset: float = 0.0
     tuning_cents: float = 0.0
 

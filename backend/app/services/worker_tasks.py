@@ -246,6 +246,7 @@ def run_isolated_task(
                     "key_label": music_info.key_label,
                     "key_confidence": music_info.key_confidence,
                     "beat_times": music_info.beat_times,
+                    "downbeat_times": music_info.downbeat_times,
                     "downbeat_offset": music_info.downbeat_offset,
                     "tuning_cents": music_info.tuning_cents,
                     "instrument_presence": instrument_presence.model_dump(),
@@ -295,6 +296,7 @@ def run_isolated_task(
                 )
                 key_label = str(sep_meta.get("key_label") or f"{key_tonic} {key_mode}")
                 beat_times = [float(b) for b in (sep_meta.get("beat_times") or [])]
+                downbeat_times = [float(d) for d in (sep_meta.get("downbeat_times") or [])]
                 downbeat_offset = float(sep_meta.get("downbeat_offset") or 0.0)
                 instrument_presence = sep_meta.get("instrument_presence")
                 guitar_lead_side = sep_meta.get("guitar_lead_side")
@@ -360,6 +362,7 @@ def run_isolated_task(
                         on_progress=_emit_midi_progress,
                         on_unit_progress=_emit_midi_unit_progress,
                         beat_times=beat_times,
+                        downbeat_times=downbeat_times,
                         downbeat_offset=downbeat_offset,
                         checkpoint_path=checkpoint_path,
                         pause_flag_path=pause_flag_path,

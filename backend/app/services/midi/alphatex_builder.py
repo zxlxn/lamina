@@ -121,12 +121,93 @@ def _build_header(
     return lines
 
 
+def _build_bar_intervals(
+    notes: list[NoteEvent],
+    bar_duration_sec: float,
+    downbeat_times: list[float] | None,
+) -> list[tuple[float, float]] | None:
+    """Build piecewise bar [start, end] intervals when Beat This! downbeat_times are present."""
+    clean_db = sorted(float(d) for d in (downbeat_times or []) if d >= 0.0)
+    dedup_db: list[float] = []
+    for d in clean_db:
+        if not dedup_db or d - dedup_db[-1] > 0.25:
+            dedup_db.append(d)
+    if len(dedup_db) < 2:
+        return None
+
+    intervals: list[tuple[float, float]] = []
+    first_bar = min(bar_duration_sec * 1.5, max(0.3, dedup_db[1] - dedup_db[0]))
+    if dedup_db[0] >= 0.35 * bar_duration_sec and any(
+        n.start < dedup_db[0] - 0.05 for n in notes
+    ):
+        cursor = dedup_db[0]
+        pre: list[tuple[float, float]] = []
+        while cursor > 0.05:
+            prev = max(0.0, cursor - first_bar)
+            pre.append((prev, cursor))
+            cursor = prev
+        pre.reverse()
+        intervals.extend(pre)
+
+    for idx in range(len(dedup_db) - 1):
+        intervals.append((dedup_db[idx], dedup_db[idx + 1]))
+
+    last_bar = min(bar_duration_sec * 1.5, max(0.3, dedup_db[-1] - dedup_db[-2]))
+    max_note_end = max((n.end for n in notes), default=0.0)
+    tail_t = dedup_db[-1]
+    while tail_t <= max_note_end + 1e-4:
+        nxt = tail_t + last_bar
+        intervals.append((tail_t, nxt))
+        tail_t = nxt
+    return intervals
+
+
+def _time_span_to_slots(
+    start_sec: float,
+    end_sec: float,
+    slot_sec: float,
+    bar_intervals: list[tuple[float, float]] | None,
+) -> tuple[int, int]:
+    """Map [start_sec, end_sec] to (global_16th_slot, duration_slots)."""
+    if not bar_intervals:
+        s_idx = max(0, int(round(start_sec / slot_sec)))
+        dur_slots = max(1, min(16, int(round((end_sec - start_sec) / slot_sec))))
+        return s_idx, dur_slots
+
+    if start_sec < bar_intervals[0][0]:
+        b0_start, b0_end = bar_intervals[0]
+        b0_slot_sec = max(0.01, b0_end - b0_start) / 16.0
+        dur_slots = max(1, min(16, int(round((end_sec - start_sec) / b0_slot_sec))))
+        return 0, dur_slots
+
+    bar_idx = len(bar_intervals) - 1
+    for i, (b_start, b_end) in enumerate(bar_intervals):
+        if b_start <= start_sec < b_end:
+            bar_idx = i
+            break
+
+    b_start, b_end = bar_intervals[bar_idx]
+    b_slot_sec = max(0.01, b_end - b_start) / 16.0
+    local_slot = int(round((start_sec - b_start) / b_slot_sec))
+    if local_slot >= 16 and bar_idx + 1 < len(bar_intervals):
+        bar_idx += 1
+        local_slot = 0
+        b_start, b_end = bar_intervals[bar_idx]
+        b_slot_sec = max(0.01, b_end - b_start) / 16.0
+    else:
+        local_slot = max(0, min(15, local_slot))
+
+    dur_slots = max(1, min(16, int(round((end_sec - start_sec) / b_slot_sec))))
+    return bar_idx * 16 + local_slot, dur_slots
+
+
 def build_alphatex(
     notes: list[NoteEvent],
     track_name: MidiTrackName,
     bpm: float,
     title: str = "",
     tuning_id: GuitarTuningOption = "auto",
+    downbeat_times: list[float] | None = None,
 ) -> dict[str, Any]:
     """Convert NoteEvent list for any track into valid AlphaTex + bar timings."""
     effective_bpm = float(bpm) if bpm > 0.0 else 120.0
@@ -172,6 +253,8 @@ def build_alphatex(
             "tuning_id": resolved_guitar_tuning if is_guitar else None,
         }
 
+    bar_intervals = _build_bar_intervals(notes, bar_duration_sec, downbeat_times)
+
     # Quantize to 16th-note grid slots per bar
     slot_events: dict[int, tuple[list[str], int]] = {}
     max_slot_seen = 0
@@ -185,29 +268,24 @@ def build_alphatex(
         )
         grouped: dict[int, list[FrettedNote]] = {}
         for fn in fingerings:
-            s_idx = max(0, int(round(fn.start / slot_sec)))
+            s_idx, _ = _time_span_to_slots(fn.start, fn.end, slot_sec, bar_intervals)
             grouped.setdefault(s_idx, []).append(fn)
 
         for s_idx, group in grouped.items():
-            # Keep distinct strings per slot
             by_string: dict[int, FrettedNote] = {}
             for fn in group:
                 if fn.string not in by_string:
                     by_string[fn.string] = fn
             tokens = [f"{fn.fret}.{fn.string}" for fn in sorted(by_string.values(), key=lambda x: x.string)]
-            dur_slots = max(
-                1,
-                min(
-                    16,
-                    int(round(max(fn.end - fn.start for fn in group) / slot_sec)),
-                ),
-            )
+            rep_start = min(fn.start for fn in group)
+            rep_end = max(fn.end for fn in group)
+            _, dur_slots = _time_span_to_slots(rep_start, rep_end, slot_sec, bar_intervals)
             slot_events[s_idx] = (tokens, dur_slots)
             max_slot_seen = max(max_slot_seen, s_idx + 1)
     elif track_name == "drums":
         grouped_d: dict[int, list[NoteEvent]] = {}
         for n in notes:
-            s_idx = max(0, int(round(n.start / slot_sec)))
+            s_idx, _ = _time_span_to_slots(n.start, n.end, slot_sec, bar_intervals)
             grouped_d.setdefault(s_idx, []).append(n)
         for s_idx, group in grouped_d.items():
             artics = list(
@@ -220,18 +298,14 @@ def build_alphatex(
     else:
         grouped_p: dict[int, list[NoteEvent]] = {}
         for n in notes:
-            s_idx = max(0, int(round(n.start / slot_sec)))
+            s_idx, _ = _time_span_to_slots(n.start, n.end, slot_sec, bar_intervals)
             grouped_p.setdefault(s_idx, []).append(n)
         for s_idx, group in grouped_p.items():
             pitches = sorted({max(0, min(127, n.pitch)) for n in group})
             tokens = [_midi_to_alphatex_note(p) for p in pitches]
-            dur_slots = max(
-                1,
-                min(
-                    16,
-                    int(round(max(n.end - n.start for n in group) / slot_sec)),
-                ),
-            )
+            rep_start = min(n.start for n in group)
+            rep_end = max(n.end for n in group)
+            _, dur_slots = _time_span_to_slots(rep_start, rep_end, slot_sec, bar_intervals)
             slot_events[s_idx] = (tokens, dur_slots)
             max_slot_seen = max(max_slot_seen, s_idx + 1)
 
@@ -242,11 +316,16 @@ def build_alphatex(
     for bar_idx in range(total_bars):
         bar_start_slot = bar_idx * 16
         bar_end_slot = bar_start_slot + 16
+        if bar_intervals and bar_idx < len(bar_intervals):
+            b_start, b_end = bar_intervals[bar_idx]
+        else:
+            b_start = bar_idx * bar_duration_sec
+            b_end = (bar_idx + 1) * bar_duration_sec
         bars.append(
             {
                 "index": bar_idx,
-                "start_sec": round(bar_idx * bar_duration_sec, 4),
-                "end_sec": round((bar_idx + 1) * bar_duration_sec, 4),
+                "start_sec": round(b_start, 4),
+                "end_sec": round(b_end, 4),
             }
         )
 

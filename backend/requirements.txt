@@ -19,3 +19,6 @@ ytmusicapi>=1.10.0
 yt-dlp>=2025.1.0
 static-ffmpeg>=2.7
 audio-separator>=0.24.0
+beat-this>=0.1.0
+torchfcpe>=0.0.4
+# optional: hf-midi-transcription (MIT, clean acoustic guitar GAPS model; safely falls back to Dettato when unavailable)

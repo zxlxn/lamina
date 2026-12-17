@@ -225,6 +225,8 @@ def test_pipeline_uses_dettato_for_lead_and_fast_basic_pitch_for_other(
 
     monkeypatch.setenv("LAMINA_FORCE_DSP_MIDI", "0")
     monkeypatch.setattr(midi_pkg, "is_dettato_available", lambda: True)
+    monkeypatch.setattr(midi_pkg, "is_fcpe_available", lambda: False)
+    monkeypatch.setattr(midi_pkg, "is_hf_midi_available", lambda: False)
     monkeypatch.setattr(midi_pkg, "DettatoPitchedTranscriber", FakeDettatoRunner)
     monkeypatch.setattr(midi_pkg, "transcribe_pitched", fake_transcribe_pitched)
 

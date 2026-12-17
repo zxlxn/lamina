@@ -858,7 +858,7 @@ fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
             "packages",
             55,
             80,
-            "demucs · audio-separator · dettato",
+            "demucs · beat-this · torchfcpe · dettato",
         )?;
 
         // 4) 80–92%: Default Basic Pitch ONNX model (nmp.onnx)
