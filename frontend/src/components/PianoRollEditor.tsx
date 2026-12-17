@@ -22,6 +22,7 @@ import { patchMidiNotes } from "../api/client";
 import type { MidiSynthEngine } from "../audio/MidiSynthEngine";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
+import { useSettings } from "../state/settingsStore";
 import type {
   MidiNotesPatchResponse,
   MidiTrackName,
@@ -128,6 +129,8 @@ export function PianoRollEditor({
   onUpgradeHd,
 }: PianoRollEditorProps) {
   const { messages, format } = useI18n();
+  const { resolvedTheme } = useSettings();
+  const isDark = resolvedTheme === "dark";
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -545,10 +548,52 @@ export function PianoRollEditor({
 
       const ctx = canvas.getContext("2d");
       if (ctx) {
+        const themeColors = isDark
+          ? {
+              bg: "#0F172A",
+              blackRow: "#0B1120",
+              octaveLine: "rgba(148, 163, 184, 0.24)",
+              rowLine: "rgba(148, 163, 184, 0.10)",
+              barLine: "rgba(148, 163, 184, 0.30)",
+              selectedStroke: "#F8FAFC",
+              marqueeFill: "rgba(94, 234, 212, 0.16)",
+              marqueeStroke: "#5EEAD4",
+              playhead: "#5EEAD4",
+              rulerBg: "#111827",
+              rulerBorder: "rgba(148, 163, 184, 0.22)",
+              rulerTick: "rgba(148, 163, 184, 0.30)",
+              rulerText: "#94A3B8",
+              gutterBg: "#111827",
+              gutterPreview: "rgba(94, 234, 212, 0.26)",
+              gutterBlack: "#0B1120",
+              gutterOctText: "#F1F5F9",
+              gutterNoteText: "#94A3B8",
+            }
+          : {
+              bg: "#FFFFFF",
+              blackRow: "#F8FAFC",
+              octaveLine: "#E2E8F0",
+              rowLine: "#F1F5F9",
+              barLine: "#CBD5E1",
+              selectedStroke: "#0F172A",
+              marqueeFill: "rgba(15, 118, 110, 0.12)",
+              marqueeStroke: "#0F766E",
+              playhead: "#0F766E",
+              rulerBg: "#F8FAFC",
+              rulerBorder: "#E2E8F0",
+              rulerTick: "#CBD5E1",
+              rulerText: "#475569",
+              gutterBg: "#FFFFFF",
+              gutterPreview: "#CCFBF1",
+              gutterBlack: "#F1F5F9",
+              gutterOctText: "#0F172A",
+              gutterNoteText: "#475569",
+            };
+
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         // Background
-        ctx.fillStyle = "#FFFFFF";
+        ctx.fillStyle = themeColors.bg;
         ctx.fillRect(0, 0, vw, vh);
 
         const effectiveBpm = bpm > 0 ? bpm : 120;
@@ -573,10 +618,10 @@ export function PianoRollEditor({
           const p = maxPitch - rowIdx;
           const sy = RULER_H + rowIdx * ROW_H - scrollTop;
           if (!isDrum && isBlackKeyPitch(p)) {
-            ctx.fillStyle = "#F8FAFC";
+            ctx.fillStyle = themeColors.blackRow;
             ctx.fillRect(GUTTER_W, sy, vw - GUTTER_W, ROW_H);
           }
-          ctx.fillStyle = p % 12 === 0 && !isDrum ? "#E2E8F0" : "#F1F5F9";
+          ctx.fillStyle = p % 12 === 0 && !isDrum ? themeColors.octaveLine : themeColors.rowLine;
           ctx.fillRect(GUTTER_W, sy + ROW_H - 1, vw - GUTTER_W, 1);
         }
 
@@ -585,7 +630,7 @@ export function PianoRollEditor({
         for (let b = firstBeat; b <= lastBeat; b += 1) {
           const sx = GUTTER_W + b * beatSec * pxPerSec - scrollLeft;
           const isBarLine = b % 4 === 0;
-          ctx.fillStyle = isBarLine ? "#CBD5E1" : "#F1F5F9";
+          ctx.fillStyle = isBarLine ? themeColors.barLine : themeColors.rowLine;
           ctx.fillRect(sx, RULER_H, 1, vh - RULER_H);
         }
 
@@ -605,7 +650,7 @@ export function PianoRollEditor({
 
           ctx.fillStyle = palette.fill;
           ctx.fillRect(sx, sy, sw, sh);
-          ctx.strokeStyle = isSelected ? "#0F172A" : palette.stroke;
+          ctx.strokeStyle = isSelected ? themeColors.selectedStroke : palette.stroke;
           ctx.lineWidth = isSelected ? 2 : 1;
           ctx.strokeRect(sx + 0.5, sy + 0.5, Math.max(2, sw - 1), sh - 1);
         }
@@ -617,9 +662,9 @@ export function PianoRollEditor({
             RULER_H + Math.min(marquee.gy0, marquee.gy1) - scrollTop;
           const mw = Math.abs(marquee.gx1 - marquee.gx0);
           const mh = Math.abs(marquee.gy1 - marquee.gy0);
-          ctx.fillStyle = "rgba(15, 118, 110, 0.12)";
+          ctx.fillStyle = themeColors.marqueeFill;
           ctx.fillRect(mx, my, mw, mh);
-          ctx.strokeStyle = "#0F766E";
+          ctx.strokeStyle = themeColors.marqueeStroke;
           ctx.lineWidth = 1;
           ctx.strokeRect(mx, my, mw, mh);
         }
@@ -627,7 +672,7 @@ export function PianoRollEditor({
         if (pos >= 0 && pos <= totalDuration + beatSec * 4) {
           const playSx = GUTTER_W + pos * pxPerSec - scrollLeft;
           if (playSx >= GUTTER_W && playSx <= vw) {
-            ctx.fillStyle = "#0F766E";
+            ctx.fillStyle = themeColors.playhead;
             ctx.fillRect(playSx, RULER_H, 1.5, vh - RULER_H);
           }
         }
@@ -638,24 +683,24 @@ export function PianoRollEditor({
         ctx.beginPath();
         ctx.rect(GUTTER_W, 0, vw - GUTTER_W, RULER_H);
         ctx.clip();
-        ctx.fillStyle = "#F8FAFC";
+        ctx.fillStyle = themeColors.rulerBg;
         ctx.fillRect(GUTTER_W, 0, vw - GUTTER_W, RULER_H);
-        ctx.fillStyle = "#E2E8F0";
+        ctx.fillStyle = themeColors.rulerBorder;
         ctx.fillRect(GUTTER_W, RULER_H - 1, vw - GUTTER_W, 1);
 
         ctx.font = '500 10px "JetBrains Mono", monospace';
         for (let b = firstBeat; b <= lastBeat; b += 1) {
           if (b % 4 !== 0) continue;
           const sx = GUTTER_W + b * beatSec * pxPerSec - scrollLeft;
-          ctx.fillStyle = "#CBD5E1";
+          ctx.fillStyle = themeColors.rulerTick;
           ctx.fillRect(sx, 0, 1, RULER_H);
-          ctx.fillStyle = "#475569";
+          ctx.fillStyle = themeColors.rulerText;
           ctx.fillText(String(Math.floor(b / 4) + 1), sx + 4, 16);
         }
 
         const playSx = GUTTER_W + pos * pxPerSec - scrollLeft;
         if (playSx >= GUTTER_W - 6 && playSx <= vw + 6) {
-          ctx.fillStyle = "#0F766E";
+          ctx.fillStyle = themeColors.playhead;
           ctx.beginPath();
           ctx.moveTo(playSx - 4, RULER_H - 1);
           ctx.lineTo(playSx + 4, RULER_H - 1);
@@ -671,7 +716,7 @@ export function PianoRollEditor({
         ctx.rect(0, RULER_H, GUTTER_W, vh - RULER_H);
         ctx.clip();
 
-        ctx.fillStyle = "#FFFFFF";
+        ctx.fillStyle = themeColors.gutterBg;
         ctx.fillRect(0, RULER_H, GUTTER_W, vh - RULER_H);
 
         const nowMs = performance.now();
@@ -686,19 +731,19 @@ export function PianoRollEditor({
           const sy = RULER_H + rowIdx * ROW_H - scrollTop;
 
           if (activePreviewPitch === p) {
-            ctx.fillStyle = "#CCFBF1";
+            ctx.fillStyle = themeColors.gutterPreview;
             ctx.fillRect(0, sy, GUTTER_W - 1, ROW_H);
           } else if (!isDrum && isBlackKeyPitch(p)) {
-            ctx.fillStyle = "#F1F5F9";
+            ctx.fillStyle = themeColors.gutterBlack;
             ctx.fillRect(0, sy, GUTTER_W - 1, ROW_H);
           }
 
-          ctx.fillStyle = "#E2E8F0";
+          ctx.fillStyle = themeColors.rulerBorder;
           ctx.fillRect(0, sy + ROW_H - 1, GUTTER_W - 1, 1);
 
           if (isDrum) {
             if (p in DRUM_LABELS) {
-              ctx.fillStyle = "#0F172A";
+              ctx.fillStyle = themeColors.gutterOctText;
               ctx.fillText(DRUM_LABELS[p], 6, sy + ROW_H - 4);
             }
           } else if (
@@ -707,19 +752,19 @@ export function PianoRollEditor({
             p === minPitch ||
             p === maxPitch
           ) {
-            ctx.fillStyle = p % 12 === 0 ? "#0F172A" : "#475569";
+            ctx.fillStyle = p % 12 === 0 ? themeColors.gutterOctText : themeColors.gutterNoteText;
             ctx.fillText(formatPitchLabel(p, false), 6, sy + ROW_H - 4);
           }
         }
 
-        ctx.fillStyle = "#E2E8F0";
+        ctx.fillStyle = themeColors.rulerBorder;
         ctx.fillRect(GUTTER_W - 1, RULER_H, 1, vh - RULER_H);
         ctx.restore();
 
         // 4. Top-left corner block
-        ctx.fillStyle = "#F8FAFC";
+        ctx.fillStyle = themeColors.rulerBg;
         ctx.fillRect(0, 0, GUTTER_W, RULER_H);
-        ctx.fillStyle = "#E2E8F0";
+        ctx.fillStyle = themeColors.rulerBorder;
         ctx.fillRect(GUTTER_W - 1, 0, 1, RULER_H);
         ctx.fillRect(0, RULER_H - 1, GUTTER_W, 1);
       }
@@ -732,6 +777,7 @@ export function PianoRollEditor({
   }, [
     activeTrack,
     bpm,
+    isDark,
     isDrum,
     marquee,
     maxPitch,

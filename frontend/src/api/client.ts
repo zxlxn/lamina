@@ -2,12 +2,16 @@ import { resolveApiUrl } from "../desktop/runtime";
 import type {
   AlphaTexResponse,
   AudioExportFormat,
+  BundleImportResponse,
+  BundleQuality,
+  CacheClearResponse,
   CatalogAlbumDetailResponse,
   CatalogArtistDetailResponse,
   CatalogFilter,
   CatalogImportRequest,
   CatalogSearchResponse,
   CatalogSuggestionsResponse,
+  CpuThreadPreset,
   EngineInfo,
   ExportMixRequest,
   GuitarTuningOption,
@@ -27,6 +31,7 @@ import type {
   SeparationEngineId,
   SeparationResult,
   StemName,
+  SystemHardwareResponse,
   TrackAnalysisPatchRequest,
   TrackAnalysisPatchResponse,
   TrackEnrichmentResponse,
@@ -516,6 +521,27 @@ export async function fetchLibrary(): Promise<LibraryListResponse> {
   };
 }
 
+function normalizeLibraryOpen(
+  data: LibraryOpenResponse,
+): LibraryOpenResponse {
+  return {
+    ...data,
+    separation: data.separation
+      ? normalizeSeparationResult(data.separation)
+      : null,
+    midi_result: data.midi_result
+      ? normalizeMidiResult(data.midi_result)
+      : null,
+    enrichment: data.enrichment ? normalizeEnrichment(data.enrichment) : null,
+    active_separation_job: data.active_separation_job
+      ? normalizeJobRecord(data.active_separation_job)
+      : null,
+    active_midi_job: data.active_midi_job
+      ? normalizeJobRecord(data.active_midi_job)
+      : null,
+  };
+}
+
 export async function openLibraryTrack(
   sha256: string,
 ): Promise<LibraryOpenResponse> {
@@ -529,18 +555,7 @@ export async function openLibraryTrack(
     throw new Error(await parseErrorDetail(res));
   }
   const data = (await res.json()) as LibraryOpenResponse;
-  return {
-    ...data,
-    separation: data.separation ? normalizeSeparationResult(data.separation) : null,
-    midi_result: data.midi_result ? normalizeMidiResult(data.midi_result) : null,
-    enrichment: data.enrichment ? normalizeEnrichment(data.enrichment) : null,
-    active_separation_job: data.active_separation_job
-      ? normalizeJobRecord(data.active_separation_job)
-      : null,
-    active_midi_job: data.active_midi_job
-      ? normalizeJobRecord(data.active_midi_job)
-      : null,
-  };
+  return normalizeLibraryOpen(data);
 }
 
 export async function deleteLibraryTrack(
@@ -556,4 +571,68 @@ export async function deleteLibraryTrack(
     throw new Error(await parseErrorDetail(res));
   }
   return (await res.json()) as LibraryDeleteResponse;
+}
+
+export function getBundleExportUrl(
+  sha256: string,
+  quality: BundleQuality = "compact",
+): string {
+  return resolveApiUrl(
+    `/api/library/${encodeURIComponent(sha256)}/export-bundle?quality=${encodeURIComponent(quality)}`,
+  );
+}
+
+export async function importLaminaBundle(
+  file: File,
+): Promise<BundleImportResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(resolveApiUrl("/api/library/import-bundle"), {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  const data = (await res.json()) as BundleImportResponse;
+  return {
+    ...data,
+    open_result: normalizeLibraryOpen(data.open_result),
+  };
+}
+
+export async function fetchSystemHardware(): Promise<SystemHardwareResponse> {
+  const res = await fetch(resolveApiUrl("/api/system/hardware"));
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return (await res.json()) as SystemHardwareResponse;
+}
+
+export async function patchSystemSettings(
+  cpu_thread_preset: CpuThreadPreset,
+): Promise<SystemHardwareResponse> {
+  const res = await fetch(resolveApiUrl("/api/system/settings"), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cpu_thread_preset }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return (await res.json()) as SystemHardwareResponse;
+}
+
+export async function clearSystemCache(
+  options?: { pinned_sha256s?: string[]; clear_tracks?: boolean },
+): Promise<CacheClearResponse> {
+  const res = await fetch(resolveApiUrl("/api/system/cache/clear"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(options ?? {}),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return (await res.json()) as CacheClearResponse;
 }

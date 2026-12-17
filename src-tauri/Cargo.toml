@@ -1,6 +1,6 @@
 [package]
 name = "lamina"
-version = "1.0.1"
+version = "1.1.0"
 description = "Lamina — Local All-Instrument Stem & MIDI Studio"
 authors = ["Lamina"]
 edition = "2021"

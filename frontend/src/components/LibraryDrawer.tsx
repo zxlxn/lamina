@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { X } from "lucide-react";
+import { useEffect, useRef, type ChangeEvent } from "react";
+import { Upload, X } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
 import type { LibraryTrackItem } from "../types/api";
 import { LibraryGrid } from "./LibraryGrid";
@@ -22,6 +22,9 @@ interface LibraryDrawerProps {
   onPauseJob?: (jobId: string) => void;
   onResumeJob?: (jobId: string) => void;
   onCancelJob: (jobId: string) => void;
+  importingBundle?: boolean;
+  onImportBundle?: (file: File) => void;
+  onExportBundle?: (sha256: string, title: string, artist: string | null) => void;
 }
 
 export function LibraryDrawer({
@@ -42,8 +45,20 @@ export function LibraryDrawer({
   onPauseJob,
   onResumeJob,
   onCancelJob,
+  importingBundle = false,
+  onImportBundle,
+  onExportBundle,
 }: LibraryDrawerProps) {
   const { messages, format } = useI18n();
+  const bundleInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleBundleInput = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file && onImportBundle) {
+      onImportBundle(file);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -91,15 +106,41 @@ export function LibraryDrawer({
             )}
           </div>
 
-          <button
-            type="button"
-            className="sidebar-collapse-btn"
-            aria-label={messages.library.closeDrawer}
-            title={messages.library.closeDrawer}
-            onClick={onClose}
-          >
-            <X size={15} strokeWidth={1.5} />
-          </button>
+          <div className="library-drawer-actions">
+            {onImportBundle && (
+              <>
+                <button
+                  type="button"
+                  className="btn library-import-btn"
+                  disabled={importingBundle}
+                  onClick={() => bundleInputRef.current?.click()}
+                >
+                  <Upload size={12} strokeWidth={1.5} />
+                  <span>
+                    {importingBundle
+                      ? messages.bundle.importing
+                      : messages.bundle.importBtn}
+                  </span>
+                </button>
+                <input
+                  ref={bundleInputRef}
+                  type="file"
+                  accept=".lamina"
+                  style={{ display: "none" }}
+                  onChange={handleBundleInput}
+                />
+              </>
+            )}
+            <button
+              type="button"
+              className="sidebar-collapse-btn"
+              aria-label={messages.library.closeDrawer}
+              title={messages.library.closeDrawer}
+              onClick={onClose}
+            >
+              <X size={15} strokeWidth={1.5} />
+            </button>
+          </div>
         </div>
 
         <div className="library-drawer-body">
@@ -118,6 +159,7 @@ export function LibraryDrawer({
             onPauseJob={onPauseJob}
             onResumeJob={onResumeJob}
             onCancelJob={onCancelJob}
+            onExportBundle={onExportBundle}
           />
         </div>
       </aside>

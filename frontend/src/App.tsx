@@ -10,6 +10,7 @@ import {
   cancelJob,
   createJob,
   deleteLibraryTrack,
+  downloadFileFromApi,
   exportCustomMix,
   fetchEngines,
   fetchHealth,
@@ -18,9 +19,12 @@ import {
   fetchMidiEngines,
   fetchMidiNotes,
   fetchTrackEnrichment,
+  getBundleExportUrl,
   getOriginalAudioUrl,
   importCatalogTrack,
+  importLaminaBundle,
   openLibraryTrack,
+  patchSystemSettings,
   patchTrackAnalysis,
   pauseJob,
   prioritizeJob,
@@ -38,6 +42,7 @@ import { MidiPanel } from "./components/MidiPanel";
 import { OpenTrackModal } from "./components/OpenTrackModal";
 import { PianoRollEditor } from "./components/PianoRollEditor";
 import { ScoreTabViewer } from "./components/ScoreTabViewer";
+import { SettingsModal } from "./components/SettingsModal";
 import { StemMixer } from "./components/StemMixer";
 import { StemSidebar } from "./components/StemSidebar";
 import { UpdateBanner } from "./components/UpdateBanner";
@@ -52,6 +57,7 @@ import {
   type BootstrapProgress,
 } from "./desktop/runtime";
 import { useI18n } from "./i18n/I18nContext";
+import { useSettings, type PrimaryInstrument } from "./state/settingsStore";
 import {
   STEM_NAMES,
   type AudioExportFormat,
@@ -59,6 +65,7 @@ import {
   type CatalogImportRequest,
   type EngineInfo,
   type JobRecord,
+  type LibraryOpenResponse,
   type LibraryTrackItem,
   type MidiCleanOptions,
   type MidiEngineInfo,
@@ -143,6 +150,24 @@ function isMidiResult(
 
 export function App() {
   const { messages, format } = useI18n();
+  const { settings } = useSettings();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const pickPreferredMidiTrack = useCallback(
+    (trackList: MidiTrackName[], pref: PrimaryInstrument): MidiTrackName | null => {
+      if (trackList.length === 0) return null;
+      if (pref === "guitar") {
+        if (trackList.includes("guitar_lead")) return "guitar_lead";
+        if (trackList.includes("guitar")) return "guitar";
+        if (trackList.includes("guitar_rhythm")) return "guitar_rhythm";
+      } else if (trackList.includes(pref)) {
+        return pref;
+      }
+      return trackList[0];
+    },
+    [],
+  );
   const mixerEngine = useMemo(() => new StemMixerEngine(), []);
   const midiSynth = useMemo(
     () => new MidiSynthEngine(mixerEngine),
@@ -174,6 +199,9 @@ export function App() {
   const [libraryItems, setLibraryItems] = useState<LibraryTrackItem[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryDrawerOpen, setLibraryDrawerOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [importingBundle, setImportingBundle] = useState(false);
+  const [bundleExporting, setBundleExporting] = useState(false);
   const [librarySyncedAtMs, setLibrarySyncedAtMs] = useState(() => Date.now());
   const [openingLibrarySha, setOpeningLibrarySha] = useState<string | null>(null);
   const [deletingLibrarySha, setDeletingLibrarySha] = useState<string | null>(null);
@@ -356,6 +384,10 @@ export function App() {
       });
 
     void refreshLibrary();
+
+    if (settingsRef.current.cpuThreadPreset !== "auto_75") {
+      void patchSystemSettings(settingsRef.current.cpuThreadPreset).catch(() => {});
+    }
 
     return () => {
       active = false;
@@ -573,7 +605,11 @@ export function App() {
 
     const trackList = res.tracks.map((t) => t.track);
     if (trackList.length > 0 && !trackList.includes(activeMidiTrack)) {
-      setActiveMidiTrack(trackList[0]);
+      const preferred = pickPreferredMidiTrack(
+        trackList,
+        settingsRef.current.primaryInstrument,
+      );
+      if (preferred) setActiveMidiTrack(preferred);
     }
 
     let cancelled = false;
@@ -647,9 +683,9 @@ export function App() {
         }
       });
 
-    // Progressive One-Shot: automatically launch MIDI & Score generation in background
+    // Progressive One-Shot: automatically launch MIDI & Score generation in background when enabled
     const autoKey = `${result.sha256}:${result.engine}`;
-    if (autoMidiKeyRef.current !== autoKey) {
+    if (settingsRef.current.autoGenerateScore && autoMidiKeyRef.current !== autoKey) {
       autoMidiKeyRef.current = autoKey;
       setMidiSubmitting(true);
       setMidiError(null);
@@ -803,46 +839,8 @@ export function App() {
     [messages.mixer.decodeError, midiSynth, mixerEngine],
   );
 
-  const handleUploadFile = async (file: File) => {
-    const seq = resetTrackSession();
-    setUploading(true);
-    try {
-      const result = await uploadAudioFile(file);
-      setUpload(result);
-      setDurationSeconds(result.metadata.duration_seconds);
-      setUploading(false);
-      loadOriginalPreview(result.sha256, seq);
-      await startSeparationForSha(result.sha256, selectedEngine, false);
-    } catch (err: unknown) {
-      setUploadError(err instanceof Error ? err.message : String(err));
-      setUploading(false);
-    }
-  };
-
-  const handleImportCatalogTrack = async (req: CatalogImportRequest) => {
-    const seq = resetTrackSession();
-    setImportingTrack(req);
-    try {
-      const result = await importCatalogTrack(req);
-      setUpload(result);
-      setDurationSeconds(result.metadata.duration_seconds);
-      setImportingTrack(null);
-      loadOriginalPreview(result.sha256, seq);
-      await startSeparationForSha(result.sha256, selectedEngine, false);
-    } catch (err: unknown) {
-      setUploadError(
-        err instanceof Error ? err.message : messages.catalog.importFailed,
-      );
-      setImportingTrack(null);
-    }
-  };
-
-  const handleOpenLibraryTrack = async (sha256: string) => {
-    const seq = resetTrackSession();
-    setLibraryDrawerOpen(false);
-    setOpeningLibrarySha(sha256);
-    try {
-      const opened = await openLibraryTrack(sha256);
+  const applyOpenedTrack = useCallback(
+    async (opened: LibraryOpenResponse, seq: number) => {
       if (sessionSeqRef.current !== seq) return;
 
       if (opened.enrichment) {
@@ -897,8 +895,12 @@ export function App() {
           setMidiResult(opened.midi_result);
           setCompletedMidiJobId(opened.midi_job_id);
           const trackList = opened.midi_result.tracks.map((t) => t.track);
-          if (trackList.length > 0 && !trackList.includes(activeMidiTrack)) {
-            setActiveMidiTrack(trackList[0]);
+          const preferred = pickPreferredMidiTrack(
+            trackList,
+            settingsRef.current.primaryInstrument,
+          );
+          if (preferred) {
+            setActiveMidiTrack(preferred);
           }
           fetchMidiNotes(opened.midi_job_id)
             .then((notesPayload) => {
@@ -913,7 +915,7 @@ export function App() {
         } else if (opened.active_midi_job) {
           autoMidiKeyRef.current = `${opened.upload.sha256}:${sep.engine}`;
           setMidiJob(opened.active_midi_job);
-        } else {
+        } else if (settingsRef.current.autoGenerateScore) {
           // Stems ready, generate Dettato HD MIDI automatically in background
           autoMidiKeyRef.current = `${opened.upload.sha256}:${sep.engine}`;
           const opts = createDefaultMidiOptions(sep.engine);
@@ -952,6 +954,113 @@ export function App() {
           await startSeparationForSha(opened.upload.sha256, selectedEngine, false);
         }
       }
+    },
+    [
+      loadOriginalPreview,
+      messages.mixer.decodeError,
+      midiSynth,
+      mixerEngine,
+      pickPreferredMidiTrack,
+      refreshLibrary,
+      selectedEngine,
+      startSeparationForSha,
+    ],
+  );
+
+  const handleImportBundle = async (file: File) => {
+    const seq = resetTrackSession();
+    setLibraryDrawerOpen(false);
+    setImportingBundle(true);
+    setUploadError(null);
+    try {
+      const imported = await importLaminaBundle(file);
+      if (sessionSeqRef.current !== seq) return;
+      await applyOpenedTrack(imported.open_result, seq);
+      void refreshLibrary(true);
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error ? err.message : messages.bundle.importFailed,
+      );
+    } finally {
+      setImportingBundle(false);
+    }
+  };
+
+  const handleExportBundle = async (
+    targetSha?: string,
+    titleHint?: string,
+    artistHint?: string | null,
+  ) => {
+    const sha = targetSha ?? upload?.sha256;
+    if (!sha) return;
+    const quality = settingsRef.current.defaultBundleQuality;
+    const cleanTitle = (
+      titleHint ??
+      enrichment?.title ??
+      upload?.filename.replace(/\.[^/.]+$/, "") ??
+      sha.slice(0, 12)
+    ).trim();
+    const cleanArtist = (artistHint ?? enrichment?.artist ?? "").trim();
+    const fallbackName = cleanArtist
+      ? `${cleanArtist} - ${cleanTitle}.lamina`
+      : `${cleanTitle}.lamina`;
+
+    setBundleExporting(true);
+    setUploadError(null);
+    try {
+      await downloadFileFromApi(getBundleExportUrl(sha, quality), fallbackName);
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBundleExporting(false);
+    }
+  };
+
+  const handleUploadFile = async (file: File) => {
+    if (file.name.toLowerCase().endsWith(".lamina")) {
+      await handleImportBundle(file);
+      return;
+    }
+    const seq = resetTrackSession();
+    setUploading(true);
+    try {
+      const result = await uploadAudioFile(file);
+      setUpload(result);
+      setDurationSeconds(result.metadata.duration_seconds);
+      setUploading(false);
+      loadOriginalPreview(result.sha256, seq);
+      await startSeparationForSha(result.sha256, selectedEngine, false);
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : String(err));
+      setUploading(false);
+    }
+  };
+
+  const handleImportCatalogTrack = async (req: CatalogImportRequest) => {
+    const seq = resetTrackSession();
+    setImportingTrack(req);
+    try {
+      const result = await importCatalogTrack(req);
+      setUpload(result);
+      setDurationSeconds(result.metadata.duration_seconds);
+      setImportingTrack(null);
+      loadOriginalPreview(result.sha256, seq);
+      await startSeparationForSha(result.sha256, selectedEngine, false);
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error ? err.message : messages.catalog.importFailed,
+      );
+      setImportingTrack(null);
+    }
+  };
+
+  const handleOpenLibraryTrack = async (sha256: string) => {
+    const seq = resetTrackSession();
+    setLibraryDrawerOpen(false);
+    setOpeningLibrarySha(sha256);
+    try {
+      const opened = await openLibraryTrack(sha256);
+      await applyOpenedTrack(opened, seq);
     } catch (err: unknown) {
       setUploadError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1525,11 +1634,23 @@ export function App() {
           setLibraryDrawerOpen(true);
           void refreshLibrary(true);
         }}
+        onOpenSettings={() => setSettingsModalOpen(true)}
+        onExportBundle={
+          upload && separation ? () => void handleExportBundle() : undefined
+        }
+        bundleExporting={bundleExporting}
         onUpdateAnalysis={handleUpdateAnalysis}
         libraryCount={libraryItems.length}
         activeJobCount={activeLibraryJobCount}
         libraryOpen={libraryDrawerOpen}
         studioMode={isStudioMode}
+      />
+
+      <SettingsModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        activeSha={upload?.sha256 ?? null}
+        onCacheCleared={() => void refreshLibrary(true)}
       />
 
       <LibraryDrawer
@@ -1550,6 +1671,11 @@ export function App() {
         onPauseJob={handlePauseJob}
         onResumeJob={handleResumeJob}
         onCancelJob={handleCancelLibraryJob}
+        importingBundle={importingBundle}
+        onImportBundle={(file) => void handleImportBundle(file)}
+        onExportBundle={(sha, title, artist) =>
+          void handleExportBundle(sha, title, artist)
+        }
       />
 
       <OpenTrackModal
@@ -1563,7 +1689,7 @@ export function App() {
         <main className="landing-canvas">
           <UploadZone
             upload={upload}
-            uploading={uploading}
+            uploading={uploading || importingBundle}
             importing={importingTrack}
             uploadError={uploadError}
             backendOffline={backendOffline}

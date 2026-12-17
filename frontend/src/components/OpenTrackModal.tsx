@@ -127,8 +127,9 @@ export function OpenTrackModal({
               <p className="dropzone-title">{messages.upload.dropTitleEmpty}</p>
               <p className="dropzone-hint">{messages.upload.dropSubtitle}</p>
               <p className="section-caption mono-num">
-                {messages.upload.formatHint}
+                {messages.upload.formatHint} · .LAMINA
               </p>
+              <p className="dropzone-hint">{messages.bundle.dropHint}</p>
               <div style={{ marginTop: "6px" }}>
                 <button
                   type="button"
@@ -142,7 +143,7 @@ export function OpenTrackModal({
               <input
                 ref={inputRef}
                 type="file"
-                accept=".wav,.mp3,.flac,.m4a,audio/*"
+                accept=".wav,.mp3,.flac,.m4a,.lamina,audio/*"
                 style={{ display: "none" }}
                 onChange={handleInputChange}
               />

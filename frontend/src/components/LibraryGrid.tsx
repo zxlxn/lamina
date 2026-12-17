@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Music, Pause, Play, Square, Trash2, Zap } from "lucide-react";
+import { Music, Pause, Play, Share2, Square, Trash2, Zap } from "lucide-react";
 import { resolveApiUrl } from "../desktop/runtime";
 import { useI18n } from "../i18n/I18nContext";
 import type { LibraryTrackItem } from "../types/api";
@@ -19,6 +19,7 @@ interface LibraryGridProps {
   onPauseJob?: (jobId: string) => void;
   onResumeJob?: (jobId: string) => void;
   onCancelJob: (jobId: string) => void;
+  onExportBundle?: (sha256: string, title: string, artist: string | null) => void;
 }
 
 function formatDuration(seconds: number): string {
@@ -43,6 +44,7 @@ export function LibraryGrid({
   onPauseJob,
   onResumeJob,
   onCancelJob,
+  onExportBundle,
 }: LibraryGridProps) {
   const { messages, format } = useI18n();
   const [failedCovers, setFailedCovers] = useState<Set<string>>(() => new Set());
@@ -354,6 +356,20 @@ export function LibraryGrid({
                 >
                   <Square size={10} strokeWidth={1.75} />
                   {messages.library.cancelBtn}
+                </button>
+              )}
+
+              {item.has_stems && onExportBundle && (
+                <button
+                  type="button"
+                  className="library-action-btn"
+                  title={messages.bundle.exportTooltip}
+                  onClick={() =>
+                    onExportBundle(item.sha256, item.title, item.artist)
+                  }
+                >
+                  <Share2 size={11} strokeWidth={1.5} />
+                  {messages.bundle.exportBtn}
                 </button>
               )}
             </div>

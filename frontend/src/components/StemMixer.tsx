@@ -11,6 +11,7 @@ import {
 import { downloadFileFromApi, getStemDownloadUrl } from "../api/client";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
+import { useSettings } from "../state/settingsStore";
 import {
   type AudioExportFormat,
   type AudioTrackName,
@@ -111,6 +112,7 @@ function drawWaveform(
   peaks: number[] | undefined,
   barColor: string,
   playedColor: string,
+  playheadColor: string,
   playRatio: number,
   dimmed: boolean,
 ): void {
@@ -151,7 +153,7 @@ function drawWaveform(
 
   if (playRatio > 0 && playRatio <= 1) {
     const px = playRatio * w;
-    ctx.fillStyle = "#0F172A";
+    ctx.fillStyle = playheadColor;
     ctx.fillRect(px, 0, 1.5, h);
   }
 }
@@ -178,6 +180,7 @@ export function StemMixer({
   onSeek,
 }: StemMixerProps) {
   const { messages, format } = useI18n();
+  const { resolvedTheme } = useSettings();
   const canvasRefs = useRef<Partial<Record<AudioTrackName, HTMLCanvasElement | null>>>({});
   const meterRefs = useRef<Partial<Record<AudioTrackName, HTMLDivElement | null>>>({});
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
@@ -238,8 +241,9 @@ export function StemMixer({
           drawWaveform(
             canvas,
             peaks,
-            spec.barHex,
-            spec.playedHex,
+            resolvedTheme === "dark" ? "rgba(148, 163, 184, 0.32)" : spec.barHex,
+            resolvedTheme === "dark" ? spec.barHex : spec.playedHex,
+            resolvedTheme === "dark" ? "#F1F5F9" : "#0F172A",
             playRatio,
             isDimmed,
           );
@@ -257,7 +261,7 @@ export function StemMixer({
 
     rafId = window.requestAnimationFrame(renderFrame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [activeStyles, anySolo, durationSeconds, mixerEngine, separation, tracks]);
+  }, [activeStyles, anySolo, durationSeconds, mixerEngine, resolvedTheme, separation, tracks]);
 
   const handleWaveformClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!mixerReady || durationSeconds <= 0) return;

@@ -10,6 +10,7 @@ from app.api.catalog import router as catalog_router
 from app.api.jobs import router as jobs_router
 from app.api.library import router as library_router
 from app.api.midi import router as midi_router
+from app.api.system import router as system_router
 from app.api.tracks import router as tracks_router
 from app.api.uploads import router as uploads_router
 from app.config import Settings, resolve_ffmpeg_bin, resolve_ffprobe_bin
@@ -43,7 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Lamina Studio API",
-        version="0.3.0",
+        version="1.1.0",
         lifespan=lifespan,
     )
 
@@ -73,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(catalog_router)
     app.include_router(library_router)
     app.include_router(tracks_router)
+    app.include_router(system_router)
     return app
 
 

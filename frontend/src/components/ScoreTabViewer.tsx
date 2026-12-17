@@ -4,6 +4,7 @@ import * as alphaTab from "@coderline/alphatab";
 import { fetchAlphaTex } from "../api/client";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
+import { useSettings } from "../state/settingsStore";
 import type {
   AlphaTexResponse,
   GuitarTuningOption,
@@ -55,6 +56,7 @@ export function ScoreTabViewer({
   onUpgradeHd,
 }: ScoreTabViewerProps) {
   const { messages, format } = useI18n();
+  const { settings, resolvedTheme } = useSettings();
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const beatHighlightRef = useRef<HTMLDivElement | null>(null);
@@ -67,7 +69,9 @@ export function ScoreTabViewer({
   const [renderError, setRenderError] = useState<string | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [activeBarDisplay, setActiveBarDisplay] = useState(1);
-  const [guitarTuning, setGuitarTuning] = useState<GuitarTuningOption>("auto");
+  const [guitarTuning, setGuitarTuning] = useState<GuitarTuningOption>(
+    () => settings.defaultGuitarTuning,
+  );
 
   const isGuitarTrack =
     activeTrack === "guitar" ||
@@ -75,8 +79,8 @@ export function ScoreTabViewer({
     activeTrack === "guitar_rhythm";
 
   useEffect(() => {
-    setGuitarTuning("auto");
-  }, [jobId]);
+    setGuitarTuning(settings.defaultGuitarTuning);
+  }, [jobId, settings.defaultGuitarTuning]);
 
   const barsRef = useRef<AlphaTexResponse["bars"]>([]);
   const onSeekRef = useRef(onSeek);
@@ -128,6 +132,7 @@ export function ScoreTabViewer({
     const el = surfaceRef.current;
     if (!el) return;
 
+    const isDark = resolvedTheme === "dark";
     const api = new alphaTab.AlphaTabApi(el, {
       core: {
         engine: "svg",
@@ -138,15 +143,25 @@ export function ScoreTabViewer({
         enablePlayer: false,
       },
       display: {
+        scale: settings.scoreZoom / 100,
         staveProfile: alphaTab.StaveProfile.ScoreTab,
-        resources: {
-          staffLineColor: "#CBD5E1",
-          barSeparatorColor: "#CBD5E1",
-          mainGlyphColor: "#0F172A",
-          secondaryGlyphColor: "#475569",
-          scoreInfoColor: "#0F172A",
-          barNumberColor: "#64748B",
-        },
+        resources: isDark
+          ? {
+              staffLineColor: "#334155",
+              barSeparatorColor: "#475569",
+              mainGlyphColor: "#F1F5F9",
+              secondaryGlyphColor: "#94A3B8",
+              scoreInfoColor: "#F1F5F9",
+              barNumberColor: "#94A3B8",
+            }
+          : {
+              staffLineColor: "#CBD5E1",
+              barSeparatorColor: "#CBD5E1",
+              mainGlyphColor: "#0F172A",
+              secondaryGlyphColor: "#475569",
+              scoreInfoColor: "#0F172A",
+              barNumberColor: "#64748B",
+            },
       },
     });
 
@@ -193,6 +208,42 @@ export function ScoreTabViewer({
     setRenderError(null);
     api.tex(alphaData.alphatex);
   }, [alphaData]);
+
+  // Dynamically sync score resources & zoom scale when theme or scoreZoom changes
+  useEffect(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    const isDark = resolvedTheme === "dark";
+    const resColors = isDark
+      ? {
+          staffLine: "#334155",
+          barSep: "#475569",
+          mainGlyph: "#F1F5F9",
+          secGlyph: "#94A3B8",
+          scoreInfo: "#F1F5F9",
+          barNum: "#94A3B8",
+        }
+      : {
+          staffLine: "#CBD5E1",
+          barSep: "#CBD5E1",
+          mainGlyph: "#0F172A",
+          secGlyph: "#475569",
+          scoreInfo: "#0F172A",
+          barNum: "#64748B",
+        };
+    const r = api.settings.display.resources;
+    r.staffLineColor = alphaTab.model.Color.fromJson(resColors.staffLine)!;
+    r.barSeparatorColor = alphaTab.model.Color.fromJson(resColors.barSep)!;
+    r.mainGlyphColor = alphaTab.model.Color.fromJson(resColors.mainGlyph)!;
+    r.secondaryGlyphColor = alphaTab.model.Color.fromJson(resColors.secGlyph)!;
+    r.scoreInfoColor = alphaTab.model.Color.fromJson(resColors.scoreInfo)!;
+    r.barNumberColor = alphaTab.model.Color.fromJson(resColors.barNum)!;
+    api.settings.display.scale = settings.scoreZoom / 100;
+    api.updateSettings();
+    if (alphaData) {
+      api.tex(alphaData.alphatex);
+    }
+  }, [alphaData, resolvedTheme, settings.scoreZoom]);
 
   // Synchronize beat-by-beat 2px vertical cursor & beat highlight via rAF
   useEffect(() => {
@@ -419,6 +470,12 @@ export function ScoreTabViewer({
               <option value="drop_d">{messages.score.tuningDropD}</option>
             </select>
           )}
+          {(isGuitarTrack || activeTrack === "bass") &&
+            settings.leftHandedFretboard && (
+              <span className="lh-badge mono-num">
+                {messages.score.leftHandedBadge}
+              </span>
+            )}
           {alphaData && (
             <span className="meta-pill mono-num">
               {messages.score.barLabel} {activeBarDisplay} / {alphaData.total_bars}

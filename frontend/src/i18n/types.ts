@@ -15,6 +15,7 @@ export interface Messages {
     apply: string;
     cancel: string;
     saving: string;
+    profileSettings: string;
   };
   upload: {
     formatHint: string;
@@ -202,6 +203,7 @@ export interface Messages {
     tuningStandard: string;
     tuningEb: string;
     tuningDropD: string;
+    leftHandedBadge: string;
   };
   pianoRoll: {
     sectionTitle: string;
@@ -282,5 +284,61 @@ export interface Messages {
     restarting: string;
     errorMessage: string;
     retryBtn: string;
+  };
+  bundle: {
+    exportBtn: string;
+    exportTooltip: string;
+    exporting: string;
+    importBtn: string;
+    importing: string;
+    importFailed: string;
+    dropHint: string;
+  };
+  settings: {
+    title: string;
+    closeBtn: string;
+    tabProfile: string;
+    tabAppearance: string;
+    tabEngine: string;
+    tabStorage: string;
+    tabAbout: string;
+    displayNameLabel: string;
+    displayNamePlaceholder: string;
+    primaryInstrumentLabel: string;
+    defaultTuningLabel: string;
+    tuningAutoOption: string;
+    leftHandedLabel: string;
+    leftHandedDesc: string;
+    themeLabel: string;
+    themeLight: string;
+    themeDark: string;
+    themeSystem: string;
+    languageLabel: string;
+    scoreZoomLabel: string;
+    hardwareHeading: string;
+    acceleratorLabel: string;
+    gpuLabel: string;
+    cpuCoresLabel: string;
+    cpuPresetLabel: string;
+    cpuPresetAuto: string;
+    cpuPresetQuiet: string;
+    cpuPresetMax: string;
+    autoScoreLabel: string;
+    autoScoreDesc: string;
+    bundleQualityLabel: string;
+    bundleQualityCompact: string;
+    bundleQualityHigh: string;
+    cacheSizeLabel: string;
+    tempSizeLabel: string;
+    clearTempBtn: string;
+    clearingCache: string;
+    clearedCacheNotice: string;
+    versionLabel: string;
+    checkUpdatesBtn: string;
+    checkingUpdates: string;
+    upToDate: string;
+    updateAvailable: string;
+    updateWebHint: string;
+    resetDefaultsBtn: string;
   };
 }

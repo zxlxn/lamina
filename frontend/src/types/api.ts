@@ -405,3 +405,37 @@ export interface LibraryDeleteResponse {
   deleted: boolean;
   removed_jobs: number;
 }
+
+export type BundleQuality = "compact" | "high";
+export type CpuThreadPreset = "auto_75" | "quiet_50" | "max_100";
+
+export interface BundleImportResponse {
+  sha256: string;
+  title: string;
+  artist: string | null;
+  has_stems: boolean;
+  has_midi: boolean;
+  already_existed: boolean;
+  open_result: LibraryOpenResponse;
+}
+
+export interface SystemHardwareResponse {
+  device: "cuda" | "mps" | "cpu";
+  device_label: string;
+  gpu_name: string | null;
+  cpu_cores: number;
+  cpu_thread_preset: CpuThreadPreset;
+  cpu_threads: number;
+  cache_size_bytes: number;
+  cache_size_mb: number;
+  temp_size_bytes: number;
+  temp_size_mb: number;
+  app_version: string;
+}
+
+export interface CacheClearResponse {
+  freed_bytes: number;
+  freed_mb: number;
+  remaining_cache_mb: number;
+  removed_tracks: number;
+}

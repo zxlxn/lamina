@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { FolderOpen, Library, Music, SlidersHorizontal } from "lucide-react";
+import {
+  FolderOpen,
+  Library,
+  Music,
+  Settings,
+  Share2,
+  SlidersHorizontal,
+  User,
+} from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
-import type { Locale } from "../i18n/types";
+import { useSettings } from "../state/settingsStore";
 import type {
   SeparationResult,
   TrackAnalysisPatchRequest,
@@ -32,18 +40,15 @@ interface FloatingHeaderProps {
   enrichment: TrackEnrichmentResponse | null;
   onOpenNewSong?: () => void;
   onOpenLibrary: () => void;
+  onOpenSettings: () => void;
+  onExportBundle?: () => void;
+  bundleExporting?: boolean;
   onUpdateAnalysis?: (payload: TrackAnalysisPatchRequest) => Promise<void>;
   libraryCount: number;
   activeJobCount: number;
   libraryOpen?: boolean;
   studioMode?: boolean;
 }
-
-const LOCALE_OPTIONS: Array<{ id: Locale; label: string }> = [
-  { id: "ko", label: "KO" },
-  { id: "ja", label: "JA" },
-  { id: "en", label: "EN" },
-];
 
 function stripExtension(filename: string): string {
   const cleaned = filename.replace(/\.[^/.]+$/, "");
@@ -63,13 +68,17 @@ export function FloatingHeader({
   enrichment,
   onOpenNewSong,
   onOpenLibrary,
+  onOpenSettings,
+  onExportBundle,
+  bundleExporting = false,
   onUpdateAnalysis,
   libraryCount,
   activeJobCount,
   libraryOpen = false,
   studioMode = false,
 }: FloatingHeaderProps) {
-  const { locale, setLocale, messages } = useI18n();
+  const { messages } = useI18n();
+  const { settings } = useSettings();
   const [imgFailed, setImgFailed] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [bpmInput, setBpmInput] = useState("120");
@@ -371,6 +380,23 @@ export function FloatingHeader({
             ) : null}
           </button>
 
+          {upload && separation && onExportBundle && (
+            <button
+              type="button"
+              className="btn"
+              disabled={bundleExporting}
+              title={messages.bundle.exportTooltip}
+              onClick={onExportBundle}
+            >
+              <Share2 size={13} strokeWidth={1.5} />
+              <span>
+                {bundleExporting
+                  ? messages.bundle.exporting
+                  : messages.bundle.exportBtn}
+              </span>
+            </button>
+          )}
+
           {upload && onOpenNewSong && (
             <button
               type="button"
@@ -382,22 +408,22 @@ export function FloatingHeader({
             </button>
           )}
 
-          <div
-            className="lang-toggle"
-            role="group"
-            aria-label="Language switcher"
+          <button
+            type="button"
+            className="btn header-profile-btn"
+            aria-label={messages.header.profileSettings}
+            title={messages.header.profileSettings}
+            onClick={onOpenSettings}
           >
-            {LOCALE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={`lang-btn ${locale === opt.id ? "lang-btn--active" : ""}`}
-                onClick={() => setLocale(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+            <User size={13} strokeWidth={1.5} />
+            {settings.displayName.trim() ? (
+              <span className="header-profile-name">
+                {settings.displayName.trim()}
+              </span>
+            ) : (
+              <Settings size={13} strokeWidth={1.5} />
+            )}
+          </button>
         </div>
       </div>
     </header>

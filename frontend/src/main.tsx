@@ -5,12 +5,15 @@ import "./styles/global.css";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { I18nProvider } from "./i18n/I18nContext";
+import { SettingsProvider } from "./state/settingsStore";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary>
       <I18nProvider>
-        <App />
+        <SettingsProvider>
+          <App />
+        </SettingsProvider>
       </I18nProvider>
     </ErrorBoundary>
   </StrictMode>,

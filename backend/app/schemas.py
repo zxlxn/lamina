@@ -398,3 +398,47 @@ class LibraryDeleteResponse(BaseModel):
     sha256: str
     deleted: bool = True
     removed_jobs: int = 0
+
+
+BundleQuality = Literal["compact", "high"]
+CpuThreadPreset = Literal["auto_75", "quiet_50", "max_100"]
+
+
+class BundleImportResponse(BaseModel):
+    sha256: str
+    title: str
+    artist: str | None = None
+    has_stems: bool = False
+    has_midi: bool = False
+    already_existed: bool = False
+    open_result: LibraryOpenResponse
+
+
+class SystemHardwareResponse(BaseModel):
+    device: Literal["cuda", "mps", "cpu"]
+    device_label: str
+    gpu_name: str | None = None
+    cpu_cores: int
+    cpu_thread_preset: CpuThreadPreset = "auto_75"
+    cpu_threads: int
+    cache_size_bytes: int
+    cache_size_mb: float
+    temp_size_bytes: int
+    temp_size_mb: float
+    app_version: str = "1.1.0"
+
+
+class SystemSettingsPatchRequest(BaseModel):
+    cpu_thread_preset: CpuThreadPreset
+
+
+class CacheClearRequest(BaseModel):
+    pinned_sha256s: list[str] = Field(default_factory=list)
+    clear_tracks: bool = False
+
+
+class CacheClearResponse(BaseModel):
+    freed_bytes: int
+    freed_mb: float
+    remaining_cache_mb: float
+    removed_tracks: int = 0
