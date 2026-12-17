@@ -1,25 +1,47 @@
 import { resolveApiUrl } from "../desktop/runtime";
-import { STEM_NAMES, type StemName, type TrackMixSetting } from "../types/api";
+import {
+  STEM_NAMES,
+  type AudioTrackName,
+  type GuitarSplitStemName,
+  type StemName,
+  type TrackMixSetting,
+} from "../types/api";
+
+const ALL_AUDIO_TRACKS: AudioTrackName[] = [
+  ...STEM_NAMES,
+  "guitar_1",
+  "guitar_2",
+];
+const SPLIT_AUDIO_TRACKS: AudioTrackName[] = [
+  "vocals",
+  "drums",
+  "bass",
+  "guitar_1",
+  "guitar_2",
+  "piano",
+  "other",
+];
 
 export class StemMixerEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private originalGain: GainNode | null = null;
   private originalBuffer: AudioBuffer | null = null;
-  private buffers: Partial<Record<StemName, AudioBuffer>> = {};
-  private gainNodes: Partial<Record<StemName, GainNode>> = {};
-  private analyserNodes: Partial<Record<StemName, AnalyserNode>> = {};
-  private timeBuffers: Partial<Record<StemName, Float32Array<ArrayBuffer>>> = {};
+  private buffers: Partial<Record<AudioTrackName, AudioBuffer>> = {};
+  private gainNodes: Partial<Record<AudioTrackName, GainNode>> = {};
+  private analyserNodes: Partial<Record<AudioTrackName, AnalyserNode>> = {};
+  private timeBuffers: Partial<Record<AudioTrackName, Float32Array<ArrayBuffer>>> = {};
   private activeSources: AudioBufferSourceNode[] = [];
 
   private mode: "idle" | "original" | "stems" = "idle";
+  private hasSplitGuitars = false;
   private durationSeconds = 0;
   private playing = false;
   private anchorAudioTime = 0;
   private anchorOffset = 0;
   private pausedOffset = 0;
 
-  private latestMix: Record<StemName, TrackMixSetting> | null = null;
+  private latestMix: Record<AudioTrackName, TrackMixSetting> | null = null;
   private masterVolume = 1.0;
   private measuredRms = 0.18;
   private loadToken = 0;
@@ -39,7 +61,7 @@ export class StemMixerEngine {
       this.originalGain.gain.value = 1.0;
       this.originalGain.connect(this.masterGain);
 
-      for (const stem of STEM_NAMES) {
+      for (const stem of ALL_AUDIO_TRACKS) {
         const gain = this.ctx.createGain();
         const analyser = this.ctx.createAnalyser();
         analyser.fftSize = 256;
@@ -85,33 +107,44 @@ export class StemMixerEngine {
   public async upgradeToStems(
     stemUrls: Record<StemName, string>,
     onProgress?: (loaded: number, total: number) => void,
+    extraUrls?: Partial<Record<GuitarSplitStemName, string>> | null,
   ): Promise<number> {
     const token = this.loadToken;
     const ctx = this.ensureContext();
-    const decoded: Partial<Record<StemName, AudioBuffer>> = {};
+    const decoded: Partial<Record<AudioTrackName, AudioBuffer>> = {};
+    const fetchQueue: Array<{ track: AudioTrackName; url: string }> = STEM_NAMES.map(
+      (stem) => ({ track: stem, url: stemUrls[stem] }),
+    );
+    const hasSplitUrls = Boolean(extraUrls?.guitar_1 && extraUrls?.guitar_2);
+    if (hasSplitUrls && extraUrls?.guitar_1 && extraUrls?.guitar_2) {
+      fetchQueue.push({ track: "guitar_1", url: extraUrls.guitar_1 });
+      fetchQueue.push({ track: "guitar_2", url: extraUrls.guitar_2 });
+    }
+
+    const totalCount = fetchQueue.length;
     let loadedCount = 0;
     let maxDur = this.durationSeconds;
-    onProgress?.(0, STEM_NAMES.length);
+    onProgress?.(0, totalCount);
 
-    for (let i = 0; i < STEM_NAMES.length; i += 2) {
-      const batch = STEM_NAMES.slice(i, i + 2);
+    for (let i = 0; i < fetchQueue.length; i += 2) {
+      const batch = fetchQueue.slice(i, i + 2);
       await Promise.all(
-        batch.map(async (stem) => {
-          const response = await fetch(resolveApiUrl(stemUrls[stem]));
+        batch.map(async ({ track, url }) => {
+          const response = await fetch(resolveApiUrl(url));
           if (!response.ok) {
             throw new Error(
-              `Failed to fetch stem '${stem}': HTTP ${response.status}`,
+              `Failed to fetch stem '${track}': HTTP ${response.status}`,
             );
           }
           const arrayBuf = await response.arrayBuffer();
           const audioBuf = await ctx.decodeAudioData(arrayBuf);
           if (token !== this.loadToken) return;
-          decoded[stem] = audioBuf;
+          decoded[track] = audioBuf;
           if (audioBuf.duration > maxDur) {
             maxDur = audioBuf.duration;
           }
           loadedCount += 1;
-          onProgress?.(loadedCount, STEM_NAMES.length);
+          onProgress?.(loadedCount, totalCount);
         }),
       );
       if (token !== this.loadToken) {
@@ -126,10 +159,12 @@ export class StemMixerEngine {
     this.buffers = decoded;
     this.originalBuffer = null;
     this.mode = "stems";
+    this.hasSplitGuitars = Boolean(decoded.guitar_1 && decoded.guitar_2);
     this.durationSeconds = maxDur;
-    const activeBufs = STEM_NAMES.map((s) => decoded[s]).filter(
-      (b): b is AudioBuffer => Boolean(b),
-    );
+    const activeTrackIds = this.getActiveAudioTracks();
+    const activeBufs = activeTrackIds
+      .map((s) => decoded[s])
+      .filter((b): b is AudioBuffer => Boolean(b));
     this.measuredRms = this.computeRmsFromBuffers(activeBufs);
     if (this.latestMix) {
       this.updateTrackMix(this.latestMix);
@@ -146,6 +181,7 @@ export class StemMixerEngine {
   public async loadStems(
     stemUrls: Record<StemName, string>,
     onProgress?: (loaded: number, total: number) => void,
+    extraUrls?: Partial<Record<GuitarSplitStemName, string>> | null,
   ): Promise<number> {
     this.loadToken += 1;
     this.stopInternal(false);
@@ -153,8 +189,13 @@ export class StemMixerEngine {
     this.buffers = {};
     this.originalBuffer = null;
     this.mode = "idle";
+    this.hasSplitGuitars = false;
     this.durationSeconds = 0;
-    return this.upgradeToStems(stemUrls, onProgress);
+    return this.upgradeToStems(stemUrls, onProgress, extraUrls);
+  }
+
+  private getActiveAudioTracks(): AudioTrackName[] {
+    return this.hasSplitGuitars ? SPLIT_AUDIO_TRACKS : STEM_NAMES;
   }
 
   public getMeasuredRms(): number {
@@ -228,19 +269,27 @@ export class StemMixerEngine {
     return this.playing;
   }
 
-  public updateTrackMix(tracks: Record<StemName, TrackMixSetting>): void {
+  public updateTrackMix(tracks: Record<AudioTrackName, TrackMixSetting>): void {
     this.latestMix = tracks;
     if (!this.ctx) return;
 
-    const anySolo = STEM_NAMES.some((stem) => tracks[stem].solo);
+    const activeTracks = this.getActiveAudioTracks();
+    const anySolo = activeTracks.some((stem) => tracks[stem]?.solo);
     const now = this.ctx.currentTime;
 
-    for (const stem of STEM_NAMES) {
+    for (const stem of ALL_AUDIO_TRACKS) {
       const gainNode = this.gainNodes[stem];
       if (!gainNode) continue;
+      if (!activeTracks.includes(stem)) {
+        gainNode.gain.setTargetAtTime(0.0, now, 0.015);
+        continue;
+      }
       const setting = tracks[stem];
       const active =
-        !setting.muted && setting.volume > 0 && (!anySolo || setting.solo);
+        Boolean(setting) &&
+        !setting.muted &&
+        setting.volume > 0 &&
+        (!anySolo || setting.solo);
       const targetGain = active ? setting.volume : 0.0;
       gainNode.gain.setTargetAtTime(targetGain, now, 0.015);
     }
@@ -271,7 +320,7 @@ export class StemMixerEngine {
       src.start(startAt, Math.max(0, offset));
       sources.push(src);
     } else if (this.mode === "stems") {
-      for (const stem of STEM_NAMES) {
+      for (const stem of this.getActiveAudioTracks()) {
         const buffer = this.buffers[stem];
         const gainNode = this.gainNodes[stem];
         if (!buffer || !gainNode) continue;
@@ -326,10 +375,11 @@ export class StemMixerEngine {
     return Math.min(this.durationSeconds, rawPos);
   }
 
-  public getTrackLevels(): Record<StemName, number> {
-    const levels = {} as Record<StemName, number>;
-    for (const stem of STEM_NAMES) {
-      if (!this.playing || this.mode !== "stems") {
+  public getTrackLevels(): Record<AudioTrackName, number> {
+    const levels = {} as Record<AudioTrackName, number>;
+    const activeTracks = this.getActiveAudioTracks();
+    for (const stem of ALL_AUDIO_TRACKS) {
+      if (!this.playing || this.mode !== "stems" || !activeTracks.includes(stem)) {
         levels[stem] = 0;
         continue;
       }

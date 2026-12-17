@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
-from app.schemas import AudioExportFormat, StemName, TrackMixSetting
+from app.schemas import AudioExportFormat, AudioTrackName, TrackMixSetting
 
 
 def build_content_disposition(utf8_filename: str) -> str:
@@ -34,11 +34,11 @@ def build_content_disposition(utf8_filename: str) -> str:
 
 
 def resolve_effective_gains(
-    tracks: dict[StemName, TrackMixSetting],
-) -> dict[StemName, float]:
+    tracks: dict[AudioTrackName, TrackMixSetting],
+) -> dict[AudioTrackName, float]:
     """Resolve effective linear gain per active stem honoring Solo and Mute."""
     any_solo = any(setting.solo for setting in tracks.values())
-    active: dict[StemName, float] = {}
+    active: dict[AudioTrackName, float] = {}
     for stem, setting in tracks.items():
         if setting.muted or setting.volume <= 0.0:
             continue
@@ -100,8 +100,8 @@ def ensure_stem_mp3(
 
 
 def render_custom_mix(
-    stem_paths: dict[StemName, Path],
-    tracks: dict[StemName, TrackMixSetting],
+    stem_paths: dict[AudioTrackName, Path],
+    tracks: dict[AudioTrackName, TrackMixSetting],
     output_format: AudioExportFormat,
     exports_dir: Path,
     ffmpeg_bin: str = "ffmpeg",

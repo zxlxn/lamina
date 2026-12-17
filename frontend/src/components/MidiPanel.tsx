@@ -4,6 +4,8 @@ import {
   ChevronUp,
   Download,
   FileArchive,
+  Pause,
+  Play,
   RefreshCw,
   SlidersHorizontal,
 } from "lucide-react";
@@ -42,7 +44,10 @@ interface MidiPanelProps {
   midiSubmitting: boolean;
   midiResult: MidiTranscriptionResult | null;
   midiError: string | null;
+  busyJobId?: string | null;
   onRunMidi: (force: boolean) => void;
+  onPauseMidi?: (jobId: string) => void;
+  onResumeMidi?: (jobId: string) => void;
 }
 
 const TRACK_COLORS: Record<MidiTrackName, { bar: string; text: string }> = {
@@ -76,7 +81,10 @@ export function MidiPanel({
   midiSubmitting,
   midiResult,
   midiError,
+  busyJobId = null,
   onRunMidi,
+  onPauseMidi,
+  onResumeMidi,
 }: MidiPanelProps) {
   const { messages } = useI18n();
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -118,8 +126,58 @@ export function MidiPanel({
 
       {isRunning && midiJob && (
         <div className="job-panel" style={{ marginTop: 0, marginBottom: "14px" }}>
-          <div className="section-title" style={{ fontSize: "13px" }}>
-            {messages.midi.generatingTitle}
+          <div className="midi-job-head-row">
+            <div className="section-title" style={{ fontSize: "13px" }}>
+              {messages.midi.generatingTitle}
+            </div>
+            {(midiJob.status === "running" || midiJob.status === "queued") &&
+              onPauseMidi && (
+                <button
+                  type="button"
+                  className="btn btn--compact"
+                  disabled={busyJobId === midiJob.job_id}
+                  onClick={() => onPauseMidi(midiJob.job_id)}
+                >
+                  <Pause size={12} strokeWidth={1.5} />
+                  {messages.midi.pauseBtn}
+                </button>
+              )}
+          </div>
+          <div className="progress-track">
+            <div
+              className="progress-fill"
+              style={{
+                width: `${Math.min(100, Math.max(4, midiJob.progress))}%`,
+              }}
+            />
+          </div>
+          <div className="landing-progress-foot">
+            <span>{translateStage(midiJob.stage, messages)}</span>
+            <span className="mono-num">{midiJob.progress.toFixed(0)}%</span>
+          </div>
+        </div>
+      )}
+
+      {midiJob?.status === "paused" && (
+        <div
+          className="job-panel midi-paused-panel"
+          style={{ marginTop: 0, marginBottom: "14px" }}
+        >
+          <div className="midi-job-head-row">
+            <div className="section-title" style={{ fontSize: "13px" }}>
+              {messages.midi.pausedTitle}
+            </div>
+            {onResumeMidi && (
+              <button
+                type="button"
+                className="btn btn--primary btn--compact"
+                disabled={busyJobId === midiJob.job_id}
+                onClick={() => onResumeMidi(midiJob.job_id)}
+              >
+                <Play size={12} strokeWidth={1.5} />
+                {messages.midi.resumeBtn}
+              </button>
+            )}
           </div>
           <div className="progress-track">
             <div

@@ -3,9 +3,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from app.schemas import MidiTrackName
+from app.schemas import GuitarTuningId, GuitarTuningOption, MidiTrackName
 from app.services.midi.exporter import GM_PROGRAMS
-from app.services.midi.fretboard_optimizer import FrettedNote, optimize_fretboard
+from app.services.midi.fretboard_optimizer import (
+    GUITAR_ALPHATEX_TUNINGS,
+    FrettedNote,
+    detect_guitar_tuning,
+    optimize_fretboard,
+)
 from app.services.midi.types import NoteEvent
 
 _NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -65,6 +70,7 @@ def _build_header(
     bpm: int,
     notes: list[NoteEvent],
     title: str,
+    resolved_guitar_tuning: GuitarTuningId = "standard",
 ) -> list[str]:
     program, is_drum, label = GM_PROGRAMS[track_name]
     safe_title = (title or label).replace('"', "'")
@@ -83,10 +89,13 @@ def _build_header(
             ]
         )
     elif track_name in ("guitar_lead", "guitar_rhythm", "guitar"):
+        tuning_str = GUITAR_ALPHATEX_TUNINGS.get(
+            resolved_guitar_tuning, "(E4 B3 G3 D3 A2 E2)"
+        )
         lines.extend(
             [
                 f"\\instrument {program}",
-                "\\tuning (E4 B3 G3 D3 A2 E2)",
+                f"\\tuning {tuning_str}",
             ]
         )
     elif track_name == "bass":
@@ -117,6 +126,7 @@ def build_alphatex(
     track_name: MidiTrackName,
     bpm: float,
     title: str = "",
+    tuning_id: GuitarTuningOption = "auto",
 ) -> dict[str, Any]:
     """Convert NoteEvent list for any track into valid AlphaTex + bar timings."""
     effective_bpm = float(bpm) if bpm > 0.0 else 120.0
@@ -124,8 +134,22 @@ def build_alphatex(
     bar_duration_sec = (4.0 * 60.0) / effective_bpm
     slot_sec = bar_duration_sec / 16.0
 
+    is_guitar = track_name in ("guitar_lead", "guitar_rhythm", "guitar")
+    resolved_guitar_tuning: GuitarTuningId = "standard"
+    if is_guitar:
+        if tuning_id in ("standard", "eb_standard", "drop_d"):
+            resolved_guitar_tuning = tuning_id  # type: ignore[assignment]
+        else:
+            resolved_guitar_tuning = detect_guitar_tuning(notes)
+
     fingerings: list[FrettedNote] = []
-    header_lines = _build_header(track_name, int_bpm, notes, title)
+    header_lines = _build_header(
+        track_name,
+        int_bpm,
+        notes,
+        title,
+        resolved_guitar_tuning=resolved_guitar_tuning,
+    )
 
     if not notes:
         bars = [
@@ -145,6 +169,7 @@ def build_alphatex(
             "bars": bars,
             "alphatex": alphatex,
             "fingerings": [],
+            "tuning_id": resolved_guitar_tuning if is_guitar else None,
         }
 
     # Quantize to 16th-note grid slots per bar
@@ -153,7 +178,11 @@ def build_alphatex(
 
     if track_name in ("guitar_lead", "guitar_rhythm", "guitar", "bass"):
         inst_kind = "bass" if track_name == "bass" else "guitar"
-        fingerings = optimize_fretboard(notes, instrument=inst_kind)
+        fingerings = optimize_fretboard(
+            notes,
+            instrument=inst_kind,
+            tuning_id=resolved_guitar_tuning if is_guitar else None,
+        )
         grouped: dict[int, list[FrettedNote]] = {}
         for fn in fingerings:
             s_idx = max(0, int(round(fn.start / slot_sec)))
@@ -280,4 +309,5 @@ def build_alphatex(
             }
             for fn in fingerings
         ],
+        "tuning_id": resolved_guitar_tuning if is_guitar else None,
     }

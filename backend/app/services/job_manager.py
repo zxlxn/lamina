@@ -5,6 +5,7 @@ import json
 import multiprocessing
 import os
 import queue as std_queue
+import shutil
 import threading
 import time
 import traceback
@@ -69,9 +70,15 @@ class JobManager:
         self._pending_queue: deque[str] = deque()
         self._pending_specs: dict[str, dict[str, Any]] = {}
         self._active_specs: dict[str, dict[str, Any]] = {}
+        self._paused_specs: dict[str, dict[str, Any]] = {}
         self._active_job_ids: set[str] = set()
         self._run_flags: dict[str, dict[str, threading.Event]] = {}
         self._stop_event = threading.Event()
+
+    def _job_control_dir(self, job_id: str) -> Path:
+        ctrl = self.jobs_dir / job_id
+        ctrl.mkdir(parents=True, exist_ok=True)
+        return ctrl
 
     def _init_eta_state(
         self,
@@ -289,6 +296,7 @@ class JobManager:
                 run_flags = {
                     "cancelled": threading.Event(),
                     "preempted": threading.Event(),
+                    "paused_force": threading.Event(),
                 }
                 self._active_job_ids.add(job_id)
                 self._active_specs[job_id] = spec
@@ -301,6 +309,9 @@ class JobManager:
 
                 os.environ.setdefault("PYTHONUTF8", "1")
                 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
+                control_dir = self._job_control_dir(job_id)
+                (control_dir / "pause.flag").unlink(missing_ok=True)
 
                 event_queue = self._mp_ctx.Queue()
                 proc = self._mp_ctx.Process(
@@ -316,6 +327,7 @@ class JobManager:
                         str(self.basic_pitch_onnx_path),
                         opts,
                         event_queue,
+                        str(control_dir),
                     ),
                     daemon=False,
                 )
@@ -352,15 +364,20 @@ class JobManager:
         terminal_received = False
         cancelled_ev = run_flags["cancelled"]
         preempted_ev = run_flags["preempted"]
+        paused_force_ev = run_flags["paused_force"]
         try:
             while not self._stop_event.is_set():
-                if cancelled_ev.is_set() or preempted_ev.is_set():
+                if cancelled_ev.is_set() or preempted_ev.is_set() or paused_force_ev.is_set():
                     break
                 try:
                     event_name, payload = event_queue.get(timeout=0.05)
                 except std_queue.Empty:
                     if not proc.is_alive():
-                        while not (cancelled_ev.is_set() or preempted_ev.is_set()):
+                        while not (
+                            cancelled_ev.is_set()
+                            or preempted_ev.is_set()
+                            or paused_force_ev.is_set()
+                        ):
                             try:
                                 event_name, payload = event_queue.get_nowait()
                                 terminal_received = (
@@ -380,7 +397,7 @@ class JobManager:
                         break
                     continue
 
-                if cancelled_ev.is_set() or preempted_ev.is_set():
+                if cancelled_ev.is_set() or preempted_ev.is_set() or paused_force_ev.is_set():
                     break
                 terminal_received = (
                     self._apply_event(
@@ -402,6 +419,7 @@ class JobManager:
                 not terminal_received
                 and not cancelled_ev.is_set()
                 and not preempted_ev.is_set()
+                and not paused_force_ev.is_set()
                 and not self._stop_event.is_set()
             ):
                 exitcode = proc.exitcode
@@ -418,6 +436,7 @@ class JobManager:
                 not terminal_received
                 and not cancelled_ev.is_set()
                 and not preempted_ev.is_set()
+                and not paused_force_ev.is_set()
             ):
                 self._update_job(
                     job_id,
@@ -457,7 +476,9 @@ class JobManager:
         run_flags: dict[str, threading.Event] | None = None,
     ) -> bool:
         if run_flags is not None and (
-            run_flags["cancelled"].is_set() or run_flags["preempted"].is_set()
+            run_flags["cancelled"].is_set()
+            or run_flags["preempted"].is_set()
+            or run_flags["paused_force"].is_set()
         ):
             return False
         if event_name == "started":
@@ -590,6 +611,28 @@ class JobManager:
             )
             return True
 
+        if event_name == "paused":
+            with self._lock:
+                cur = self._jobs.get(job_id)
+                base = (
+                    (cur.started_at or cur.created_at) if cur is not None else time.time()
+                )
+                cur_progress = float(payload.get("progress") or (cur.progress if cur else 0.0))
+                spec = self._active_specs.pop(job_id, None)
+                if spec is not None:
+                    self._paused_specs[job_id] = spec
+                self._eta_states.pop(job_id, None)
+            self._update_job(
+                job_id,
+                status="paused",
+                stage="paused",
+                progress=cur_progress,
+                worker_pid=None,
+                elapsed_seconds=max(0.0, round(time.time() - base, 1)),
+                eta_seconds=None,
+            )
+            return True
+
         if event_name == "failed":
             with self._lock:
                 cur = self._jobs.get(job_id)
@@ -644,15 +687,148 @@ class JobManager:
             except ValueError:
                 return None
 
+    def pause_job(self, job_id: str) -> JobRecord:
+        proc: Any | None = None
+        with self._lock:
+            rec = self.get_job(job_id)
+            if rec is None:
+                raise JobNotFoundError(f"Job not found: {job_id}")
+            if rec.status == "paused":
+                return rec
+            if rec.status not in ("queued", "running"):
+                raise JobConflictError(
+                    f"Job {job_id} cannot be paused from status={rec.status}"
+                )
+
+            if job_id in self._pending_specs:
+                spec = self._pending_specs.pop(job_id, None)
+                if spec is not None:
+                    self._paused_specs[job_id] = spec
+                try:
+                    self._pending_queue.remove(job_id)
+                except ValueError:
+                    pass
+                self._eta_states.pop(job_id, None)
+                return self._update_job(
+                    job_id,
+                    status="paused",
+                    stage="paused",
+                    eta_seconds=None,
+                )
+
+            control_dir = self._job_control_dir(job_id)
+            (control_dir / "pause.flag").write_text("pause\n", encoding="utf-8")
+
+        # Wait briefly for worker to reach a chunk/stem boundary & emit clean "paused"
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            with self._lock:
+                cur = self._jobs.get(job_id)
+                if cur is not None and cur.status == "paused":
+                    return cur
+            time.sleep(0.05)
+
+        with self._lock:
+            cur = self._jobs.get(job_id)
+            if cur is not None and cur.status != "running":
+                return cur
+            flags = self._run_flags.get(job_id)
+            if flags is not None:
+                flags["paused_force"].set()
+            proc = self._processes.pop(job_id, None)
+            self._active_job_ids.discard(job_id)
+            spec = self._active_specs.pop(job_id, None)
+            if spec is not None:
+                self._paused_specs[job_id] = spec
+            self._eta_states.pop(job_id, None)
+            updated = self._update_job(
+                job_id,
+                status="paused",
+                stage="paused",
+                worker_pid=None,
+                eta_seconds=None,
+            )
+
+        if proc is not None and proc.is_alive():
+            proc.terminate()
+            proc.join(timeout=2.0)
+            if proc.is_alive():
+                proc.kill()
+                proc.join(timeout=1.0)
+
+        self._dispatch_next()
+        return updated
+
+    def resume_job(self, job_id: str) -> JobRecord:
+        with self._lock:
+            rec = self.get_job(job_id)
+            if rec is None:
+                raise JobNotFoundError(f"Job not found: {job_id}")
+            if rec.status in ("queued", "running"):
+                return self._with_live_timing(rec, self._eta_states.get(job_id))
+            if rec.status != "paused":
+                raise JobConflictError(
+                    f"Job {job_id} cannot be resumed from status={rec.status}"
+                )
+
+            control_dir = self._job_control_dir(job_id)
+            (control_dir / "pause.flag").unlink(missing_ok=True)
+
+            spec = self._paused_specs.pop(job_id, None)
+            if spec is None:
+                audio_path = self.cache.get_audio_path(rec.sha256)
+                if audio_path is None:
+                    raise JobConflictError(f"Audio missing for paused job {job_id}")
+                default_opts: dict[str, Any] = {}
+                if rec.job_type == "transcribe_midi":
+                    default_opts = MidiCleanOptions().model_dump()
+                elif rec.job_type == "separate_stems":
+                    default_opts = {"engine": "htdemucs_6s"}
+                spec = {
+                    "sha256": rec.sha256,
+                    "job_type": rec.job_type,
+                    "audio_path": str(audio_path),
+                    "cache_key": self._resolve_cache_key(rec.job_type, default_opts),
+                    "options": default_opts,
+                }
+
+            initial_eta = self._init_eta_state(
+                job_id, rec.sha256, rec.job_type, dict(spec.get("options") or {})
+            )
+            self._pending_specs[job_id] = spec
+            self._pending_queue.append(job_id)
+            self._update_job(
+                job_id,
+                status="queued",
+                stage="queued",
+                worker_pid=None,
+                eta_seconds=initial_eta,
+            )
+            self._dispatch_next()
+            current = self._jobs[job_id]
+            return self._with_live_timing(current, self._eta_states.get(job_id))
+
     def cancel_job(self, job_id: str) -> JobRecord:
         proc: Any | None = None
         with self._lock:
             rec = self.get_job(job_id)
             if rec is None:
                 raise JobNotFoundError(f"Job not found: {job_id}")
-            if rec.status not in ("queued", "running"):
+            if rec.status not in ("queued", "running", "paused"):
                 raise JobConflictError(
                     f"Job {job_id} cannot be cancelled from status={rec.status}"
+                )
+
+            if rec.status == "paused" or job_id in self._paused_specs:
+                self._paused_specs.pop(job_id, None)
+                self._eta_states.pop(job_id, None)
+                shutil.rmtree(self.jobs_dir / job_id, ignore_errors=True)
+                return self._update_job(
+                    job_id,
+                    status="failed",
+                    stage="cancelled",
+                    eta_seconds=None,
+                    error="Cancelled by user",
                 )
 
             if job_id in self._pending_specs:
@@ -777,6 +953,11 @@ class JobManager:
                 return running[0], None
 
             queued = [rec for rec in candidates if rec.status == "queued"]
+            paused = [rec for rec in candidates if rec.status == "paused"]
+            if paused:
+                paused.sort(key=lambda r: r.updated_at, reverse=True)
+                return paused[0], None
+
             if queued:
                 queued.sort(
                     key=lambda r: (
@@ -801,7 +982,7 @@ class JobManager:
             matching = [
                 rec
                 for rec in self._jobs.values()
-                if rec.sha256 == sha256 and rec.status in ("running", "queued")
+                if rec.sha256 == sha256 and rec.status in ("running", "queued", "paused")
             ]
             matching.sort(key=lambda r: r.updated_at, reverse=True)
             for rec in matching:
@@ -937,7 +1118,9 @@ class JobManager:
                 self._eta_states.pop(jid, None)
                 self._pending_specs.pop(jid, None)
                 self._active_specs.pop(jid, None)
+                self._paused_specs.pop(jid, None)
                 self._active_job_ids.discard(jid)
+                shutil.rmtree(self.jobs_dir / jid, ignore_errors=True)
                 try:
                     self._pending_queue.remove(jid)
                 except ValueError:

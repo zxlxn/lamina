@@ -82,7 +82,12 @@ def _decode_basic_pitch_onnx(
     available = ort.get_available_providers()
     preferred = [
         p
-        for p in ("CoreMLExecutionProvider", "CPUExecutionProvider")
+        for p in (
+            "CUDAExecutionProvider",
+            "DmlExecutionProvider",
+            "CoreMLExecutionProvider",
+            "CPUExecutionProvider",
+        )
         if p in available
     ]
     if not preferred:
@@ -90,11 +95,14 @@ def _decode_basic_pitch_onnx(
 
     session = ort.InferenceSession(str(onnx_model_path), providers=preferred)
     active_providers = session.get_providers()
-    backend: MidiBackendType = (
-        "onnx_coreml"
-        if "CoreMLExecutionProvider" in active_providers
-        else "onnx_cpu"
-    )
+    if "CUDAExecutionProvider" in active_providers:
+        backend: MidiBackendType = "onnx_cuda"
+    elif "DmlExecutionProvider" in active_providers:
+        backend = "onnx_dml"
+    elif "CoreMLExecutionProvider" in active_providers:
+        backend = "onnx_coreml"
+    else:
+        backend = "onnx_cpu"
     input_name = session.get_inputs()[0].name
 
     hop_samples = _BP_WINDOW_SAMPLES // 2

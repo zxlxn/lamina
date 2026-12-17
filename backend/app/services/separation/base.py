@@ -18,12 +18,14 @@ ProgressCallback = Callable[[float, str], None]
 
 
 def cleanup_memory() -> None:
-    """Release Python and Apple Silicon MPS memory between heavy steps."""
+    """Release Python, CUDA, and Apple Silicon MPS memory between heavy steps."""
     gc.collect()
     try:
         import torch  # type: ignore[import-not-found]
     except ImportError:
         return
+    if hasattr(torch, "cuda") and torch.cuda.is_available():
+        torch.cuda.empty_cache()
     if hasattr(torch, "mps") and torch.backends.mps.is_available():
         torch.mps.empty_cache()
 

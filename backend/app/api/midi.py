@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from app.config import Settings
 from app.schemas import (
     AlphaTexResponse,
+    GuitarTuningOption,
     MidiEngineInfo,
     MidiNotesPatchRequest,
     MidiNotesPatchResponse,
@@ -121,6 +122,7 @@ def get_midi_alphatex(
     request: Request,
     job_id: str,
     track: MidiTrackName = Query(default="guitar_lead"),
+    tuning: GuitarTuningOption = Query(default="auto"),
 ) -> AlphaTexResponse:
     cache, _jm, result, notes_path = _resolve_midi_job(request, job_id)
     payload = json.loads(notes_path.read_text(encoding="utf-8"))
@@ -155,6 +157,7 @@ def get_midi_alphatex(
         track_name=track,
         bpm=bpm,
         title=base_name,
+        tuning_id=tuning,
     )
     return AlphaTexResponse(
         job_id=job_id,

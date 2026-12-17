@@ -2,11 +2,21 @@ import { CacheStorage, DrumMachine, Soundfont, type NoteHandle } from "smplr";
 import type { StemMixerEngine } from "./StemMixerEngine";
 import {
   STEM_NAMES,
+  type AudioTrackName,
   type MidiTrackName,
   type NoteEventDto,
-  type StemName,
   type TrackMixSetting,
 } from "../types/api";
+
+const SPLIT_AUDIO_TRACKS: AudioTrackName[] = [
+  "vocals",
+  "drums",
+  "bass",
+  "guitar_1",
+  "guitar_2",
+  "piano",
+  "other",
+];
 
 export type MonitorMode = "stems" | "midi" | "blend";
 
@@ -39,11 +49,23 @@ function midiToFreq(pitch: number): number {
   return 440 * Math.pow(2, (pitch - 69) / 12);
 }
 
-function mapMidiTrackToStem(track: MidiTrackName): StemName {
+function mapMidiTrackToAudioTrack(
+  track: MidiTrackName,
+  hasSplitGuitars: boolean,
+): AudioTrackName {
+  if (hasSplitGuitars) {
+    if (track === "guitar_lead" || track === "guitar") {
+      return "guitar_1";
+    }
+    if (track === "guitar_rhythm") {
+      return "guitar_2";
+    }
+    return track as AudioTrackName;
+  }
   if (track === "guitar_lead" || track === "guitar_rhythm" || track === "guitar") {
     return "guitar";
   }
-  return track as StemName;
+  return track as AudioTrackName;
 }
 
 type InstrumentEntry =
@@ -81,7 +103,8 @@ export class MidiSynthEngine {
   private referenceRms = 0.18;
   private blendRatio = 50;
   private tracksMap: Partial<Record<MidiTrackName, NoteEventDto[]>> = {};
-  private stemMix: Record<StemName, TrackMixSetting> | null = null;
+  private stemMix: Record<AudioTrackName, TrackMixSetting> | null = null;
+  private hasSplitGuitars = false;
 
   private schedulerTimer: number | null = null;
   private lastScheduledSec = 0;
@@ -256,13 +279,18 @@ export class MidiSynthEngine {
     }
   }
 
+  private getActiveTrackNames(): AudioTrackName[] {
+    return this.hasSplitGuitars ? SPLIT_AUDIO_TRACKS : STEM_NAMES;
+  }
+
   private getActiveStemCount(): number {
-    if (!this.stemMix) return STEM_NAMES.length;
-    const anySolo = STEM_NAMES.some((s) => this.stemMix![s].solo);
+    const activeNames = this.getActiveTrackNames();
+    if (!this.stemMix) return activeNames.length;
+    const anySolo = activeNames.some((s) => this.stemMix![s]?.solo);
     let count = 0;
-    for (const s of STEM_NAMES) {
+    for (const s of activeNames) {
       const st = this.stemMix[s];
-      if (!st.muted && st.volume > 0 && (!anySolo || st.solo)) {
+      if (st && !st.muted && st.volume > 0 && (!anySolo || st.solo)) {
         count += 1;
       }
     }
@@ -322,7 +350,11 @@ export class MidiSynthEngine {
     this.preloadAllTrackInstruments();
   }
 
-  public setStemMix(tracks: Record<StemName, TrackMixSetting>): void {
+  public setHasSplitGuitars(split: boolean): void {
+    this.hasSplitGuitars = split;
+  }
+
+  public setStemMix(tracks: Record<AudioTrackName, TrackMixSetting>): void {
     this.stemMix = tracks;
     if (this.monitorMode === "stems" || this.activePlaybackHandles.length === 0) {
       return;
@@ -390,8 +422,9 @@ export class MidiSynthEngine {
     if (!this.stemMix) {
       return { audible: true, gain: 1.0 };
     }
-    const stem = mapMidiTrackToStem(track);
-    const anySolo = STEM_NAMES.some((s) => this.stemMix![s].solo);
+    const stem = mapMidiTrackToAudioTrack(track, this.hasSplitGuitars);
+    const activeNames = this.getActiveTrackNames();
+    const anySolo = activeNames.some((s) => this.stemMix![s]?.solo);
     const setting = this.stemMix[stem];
     if (!setting) return { audible: true, gain: 1.0 };
     const audible =

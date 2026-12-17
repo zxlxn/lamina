@@ -79,3 +79,37 @@ def prioritize_job(request: Request, job_id: str) -> JobRecord:
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/{job_id}/pause", response_model=JobRecord)
+def pause_job(request: Request, job_id: str) -> JobRecord:
+    manager: JobManager = request.app.state.job_manager
+    try:
+        return manager.pause_job(job_id)
+    except JobNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Job not found: {job_id}",
+        ) from exc
+    except JobConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post("/{job_id}/resume", response_model=JobRecord)
+def resume_job(request: Request, job_id: str) -> JobRecord:
+    manager: JobManager = request.app.state.job_manager
+    try:
+        return manager.resume_job(job_id)
+    except JobNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Job not found: {job_id}",
+        ) from exc
+    except JobConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc

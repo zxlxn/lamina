@@ -2935,3 +2935,140 @@ a:focus-visible {
   background-color: #7dd3fc;
   transition: width 0.15s ease-out;
 }
+
+/* Header BPM & Key Editor Popover */
+.meta-pill-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.meta-pill-analysis-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 2px 6px;
+  margin: -2px -4px -2px 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.meta-pill-analysis-btn:hover {
+  background-color: rgba(15, 23, 42, 0.06);
+  color: var(--text-primary);
+}
+
+.analysis-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  width: 310px;
+  padding: 14px;
+  border-radius: var(--radius-floating);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.analysis-popover-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.analysis-popover-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.analysis-popover-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.analysis-popover-bpm-group,
+.analysis-popover-key-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.analysis-bpm-input,
+.analysis-key-select,
+.tuning-select {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  outline: none;
+}
+
+.analysis-bpm-input {
+  width: 82px;
+}
+
+.analysis-key-select {
+  width: 64px;
+}
+
+.analysis-popover-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.analysis-popover-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.analysis-popover-submit-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Score Tuning Select & MIDI Pause/Resume */
+.tuning-select {
+  height: 26px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.midi-job-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.midi-empty-eta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.midi-paused-panel {
+  border-color: rgba(125, 211, 252, 0.6);
+}
+
+.library-status-pill--paused {
+  color: #0369a1;
+  background-color: rgba(224, 242, 254, 0.75);
+  border: 1px solid rgba(125, 211, 252, 0.55);
+}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from bisect import bisect_left
 from typing import Literal
 
 from app.schemas import MidiTrackName, QuantizeGrid
@@ -45,6 +46,87 @@ def _snap_pitch_to_scale(pitch: int, allowed_pcs: set[int]) -> tuple[int, bool]:
     return pitch, False
 
 
+def _build_subbeat_grid(
+    notes: list[NoteEvent],
+    bpm: float,
+    divisor: int,
+    beat_times: list[float] | None,
+    downbeat_offset: float,
+) -> list[float]:
+    effective_bpm = bpm if bpm > 0.0 else 120.0
+    beat_dur = 60.0 / effective_bpm
+    sub_step = beat_dur / float(divisor)
+    max_time = max((n.end for n in notes), default=0.0) + beat_dur * 2.0
+
+    clean_beats = sorted(float(b) for b in (beat_times or []) if b >= 0.0)
+    # Deduplicate near-identical beats
+    dedup_beats: list[float] = []
+    for b in clean_beats:
+        if not dedup_beats or b - dedup_beats[-1] > 0.08:
+            dedup_beats.append(b)
+
+    if len(dedup_beats) < 2:
+        anchor = (
+            dedup_beats[0]
+            if len(dedup_beats) == 1
+            else max(0.0, float(downbeat_offset))
+        )
+        grid: list[float] = []
+        t = anchor
+        while t - sub_step >= 0.0:
+            t -= sub_step
+            grid.append(t)
+        grid.reverse()
+        t = anchor
+        while t <= max_time:
+            grid.append(t)
+            t += sub_step
+        return grid
+
+    grid = []
+    # Extrapolate backwards before first beat using local/nominal beat interval
+    first_interval = min(beat_dur * 2.0, max(0.15, dedup_beats[1] - dedup_beats[0]))
+    pre_step = first_interval / float(divisor)
+    t_pre = dedup_beats[0] - pre_step
+    pre_points: list[float] = []
+    while t_pre >= 0.0:
+        pre_points.append(t_pre)
+        t_pre -= pre_step
+    pre_points.reverse()
+    grid.extend(pre_points)
+
+    # Piecewise-linear subdivision between consecutive beats
+    for i in range(len(dedup_beats) - 1):
+        b0 = dedup_beats[i]
+        b1 = dedup_beats[i + 1]
+        for sub in range(divisor):
+            grid.append(b0 + (b1 - b0) * (sub / float(divisor)))
+    grid.append(dedup_beats[-1])
+
+    # Extrapolate past last beat
+    last_interval = min(beat_dur * 2.0, max(0.15, dedup_beats[-1] - dedup_beats[-2]))
+    post_step = last_interval / float(divisor)
+    t_post = dedup_beats[-1] + post_step
+    while t_post <= max_time:
+        grid.append(t_post)
+        t_post += post_step
+
+    return grid
+
+
+def _snap_to_grid(val: float, grid: list[float]) -> float:
+    if not grid:
+        return val
+    idx = bisect_left(grid, val)
+    if idx <= 0:
+        return grid[0]
+    if idx >= len(grid):
+        return grid[-1]
+    left = grid[idx - 1]
+    right = grid[idx]
+    return left if (val - left) <= (right - val) else right
+
+
 def clean_notes(
     notes: list[NoteEvent],
     bpm: float,
@@ -56,8 +138,10 @@ def clean_notes(
     key_snap: bool | None = None,
     is_drum: bool = False,
     track_name: MidiTrackName | None = None,
+    beat_times: list[float] | None = None,
+    downbeat_offset: float = 0.0,
 ) -> tuple[list[NoteEvent], CleaningStats]:
-    """Apply ghost-note filtering, BPM grid quantization, and key-scale snapping."""
+    """Apply ghost-note filtering, beat-grid quantization, and key-scale snapping."""
     raw_count = len(notes)
     removed_ghosts = 0
     quantized_count = 0
@@ -84,14 +168,21 @@ def clean_notes(
         )
 
     effective_bpm = bpm if bpm > 0.0 else 120.0
-    if quantize in ("1/8", "1/16"):
-        divisor = 2.0 if quantize == "1/8" else 4.0
-        grid_step = 60.0 / effective_bpm / divisor
+    if quantize in ("1/8", "1/16") and working:
+        divisor = 2 if quantize == "1/8" else 4
+        grid_step = 60.0 / effective_bpm / float(divisor)
         min_quant_dur = max(0.04, grid_step * 0.5)
+        grid = _build_subbeat_grid(
+            notes=working,
+            bpm=effective_bpm,
+            divisor=divisor,
+            beat_times=beat_times,
+            downbeat_offset=downbeat_offset,
+        )
         q_notes: list[NoteEvent] = []
         for note in working:
-            q_start = round(note.start / grid_step) * grid_step
-            q_end = round(note.end / grid_step) * grid_step
+            q_start = _snap_to_grid(note.start, grid)
+            q_end = _snap_to_grid(note.end, grid)
             if q_end <= q_start:
                 q_end = q_start + min_quant_dur
             if abs(q_start - note.start) > 1e-6 or abs(q_end - note.end) > 1e-6:

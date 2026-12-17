@@ -11,7 +11,12 @@ import numpy as np
 import soundfile as sf
 import torch
 
-from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
+from app.config import (
+    configure_torch_runtime,
+    resolve_ffmpeg_bin,
+    resolve_torch_device,
+    subprocess_hidden_kwargs,
+)
 from app.schemas import MidiBackendType, StemName
 from app.services.midi.types import NoteEvent
 from app.services.separation.base import cleanup_memory
@@ -24,6 +29,10 @@ SILENCE_RMS_DBFS = -48.0
 SILENCE_RMS_LINEAR = float(10.0 ** (SILENCE_RMS_DBFS / 20.0))
 
 ChunkDoneCallback = Callable[[int, int, str, bool], None]
+
+
+class JobPausedException(Exception):
+    """Raised cleanly when a worker observes a pause request at a chunk boundary."""
 
 _STEM_PITCH_BOUNDS: dict[StemName, tuple[int, int]] = {
     "vocals": (48, 88),
@@ -40,10 +49,7 @@ def is_dettato_available() -> bool:
 
 
 def _resolve_device() -> str:
-    os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
-    if torch.backends.mps.is_available():
-        return "mps"
-    return "cpu"
+    return configure_torch_runtime(resolve_torch_device())
 
 
 def load_mono_16k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> np.ndarray:
@@ -225,6 +231,9 @@ class DettatoPitchedTranscriber:
         on_progress: Callable[[float, str], None] | None = None,
         progress_range: tuple[float, float] = (0.0, 100.0),
         on_chunk_done: ChunkDoneCallback | None = None,
+        initial_chunk_notes: dict[int, list[NoteEvent]] | None = None,
+        on_checkpoint: Callable[[int, list[NoteEvent]], None] | None = None,
+        should_pause: Callable[[], bool] | None = None,
     ) -> tuple[list[NoteEvent], MidiBackendType, str]:
         self.load_models()
         arr = np.asarray(y_16k, dtype=np.float32)
@@ -234,7 +243,11 @@ class DettatoPitchedTranscriber:
             )
 
         backend: MidiBackendType = (
-            "dettato_mps" if self.device == "mps" else "dettato_cpu"
+            "dettato_cuda"
+            if self.device == "cuda"
+            else "dettato_mps"
+            if self.device == "mps"
+            else "dettato_cpu"
         )
         if is_chunk_silent(arr) or float(np.max(np.abs(arr))) < 1e-4:
             return [], backend, "Silent stem (< -48 dBFS); skipped inference"
@@ -255,18 +268,36 @@ class DettatoPitchedTranscriber:
         skipped_silent_chunks = 0
 
         for idx, s0 in enumerate(starts):
-            s1 = min(arr.size, s0 + chunk_len)
-            chunk = arr[s0:s1]
-            chunk_offset_s = s0 / DETTATO_SR
+            if should_pause is not None and should_pause():
+                raise JobPausedException("Transcription paused at chunk boundary")
 
-            if is_chunk_silent(chunk):
-                skipped_silent_chunks += 1
+            if initial_chunk_notes is not None and idx in initial_chunk_notes:
+                saved_notes = list(initial_chunk_notes[idx])
+                chunk_notes_list.append(saved_notes)
                 if on_progress is not None:
                     frac = (idx + 1) / total_chunks
                     pct = p_start + (p_end - p_start) * frac
                     on_progress(round(pct, 1), f"transcribing_{stem_name}")
                 if on_chunk_done is not None:
                     on_chunk_done(idx + 1, total_chunks, f"transcribing_{stem_name}", False)
+                continue
+
+            s1 = min(arr.size, s0 + chunk_len)
+            chunk = arr[s0:s1]
+            chunk_offset_s = s0 / DETTATO_SR
+
+            if is_chunk_silent(chunk):
+                skipped_silent_chunks += 1
+                if on_checkpoint is not None:
+                    on_checkpoint(idx, [])
+                if on_progress is not None:
+                    frac = (idx + 1) / total_chunks
+                    pct = p_start + (p_end - p_start) * frac
+                    on_progress(round(pct, 1), f"transcribing_{stem_name}")
+                if on_chunk_done is not None:
+                    on_chunk_done(idx + 1, total_chunks, f"transcribing_{stem_name}", False)
+                if should_pause is not None and should_pause():
+                    raise JobPausedException("Transcription paused at chunk boundary")
                 continue
 
             maps = None
@@ -322,6 +353,8 @@ class DettatoPitchedTranscriber:
                         )
                     )
                 chunk_notes_list.append(local_notes)
+                if on_checkpoint is not None:
+                    on_checkpoint(idx, local_notes)
             finally:
                 del maps, bufs, rep
                 cleanup_memory()
@@ -332,6 +365,8 @@ class DettatoPitchedTranscriber:
                 on_progress(round(pct, 1), f"transcribing_{stem_name}")
             if on_chunk_done is not None:
                 on_chunk_done(idx + 1, total_chunks, f"transcribing_{stem_name}", True)
+            if should_pause is not None and should_pause():
+                raise JobPausedException("Transcription paused after chunk")
 
         merged = merge_chunk_notes(chunk_notes_list)
         detail = (

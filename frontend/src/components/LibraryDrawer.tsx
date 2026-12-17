@@ -19,6 +19,8 @@ interface LibraryDrawerProps {
   onOpenTrack: (sha256: string) => void;
   onDeleteTrack: (sha256: string) => void;
   onPrioritizeJob: (jobId: string) => void;
+  onPauseJob?: (jobId: string) => void;
+  onResumeJob?: (jobId: string) => void;
   onCancelJob: (jobId: string) => void;
 }
 
@@ -37,6 +39,8 @@ export function LibraryDrawer({
   onOpenTrack,
   onDeleteTrack,
   onPrioritizeJob,
+  onPauseJob,
+  onResumeJob,
   onCancelJob,
 }: LibraryDrawerProps) {
   const { messages, format } = useI18n();
@@ -111,6 +115,8 @@ export function LibraryDrawer({
             onOpenTrack={onOpenTrack}
             onDeleteTrack={onDeleteTrack}
             onPrioritizeJob={onPrioritizeJob}
+            onPauseJob={onPauseJob}
+            onResumeJob={onResumeJob}
             onCancelJob={onCancelJob}
           />
         </div>

@@ -203,6 +203,7 @@ def list_library_tracks(
                 if not suppress_stale_fail and snap_job.status in (
                     "running",
                     "queued",
+                    "paused",
                     "failed",
                 ):
                     active_job_id = snap_job.job_id

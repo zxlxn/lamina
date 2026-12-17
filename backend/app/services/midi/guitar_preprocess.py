@@ -9,11 +9,11 @@ from app.services.midi.types import NoteEvent
 def preprocess_guitar_audio(
     y: np.ndarray,
     sr: int,
-    low_hz: float = 80.0,
-    high_hz: float = 3500.0,
-    order: int = 4,
+    low_hz: float = 75.0,
+    high_hz: float = 5500.0,
+    order: int = 8,
 ) -> np.ndarray:
-    """Zero-phase 80Hz-3.5kHz bandpass filter to suppress distortion fizz & bleed."""
+    """Zero-phase 75Hz-5.5kHz bandpass filter preserving Drop D/Eb lows and solo harmonics."""
     arr = np.asarray(y, dtype=np.float32)
     if arr.size <= 32 or sr <= 0:
         return arr

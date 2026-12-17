@@ -12,21 +12,20 @@ import { resolveApiUrl } from "../desktop/runtime";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
 import {
-  STEM_NAMES,
   type AudioExportFormat,
-  type StemName,
+  type AudioTrackName,
   type TrackMixSetting,
 } from "../types/api";
 
 interface StemSidebarMeta {
-  id: StemName;
+  id: AudioTrackName;
   barHex: string;
   playedHex: string;
   textVar: string;
   shortcut: string;
 }
 
-const STEM_SIDEBAR_SPECS: StemSidebarMeta[] = [
+const BASE_SIDEBAR_SPECS: StemSidebarMeta[] = [
   {
     id: "vocals",
     barHex: "#5EEAD4",
@@ -71,8 +70,30 @@ const STEM_SIDEBAR_SPECS: StemSidebarMeta[] = [
   },
 ];
 
+const SPLIT_GUITAR_SIDEBAR_SPECS: StemSidebarMeta[] = [
+  {
+    id: "guitar_1",
+    barHex: "#7DD3FC",
+    playedHex: "#0369A1",
+    textVar: "var(--stem-guitar-text)",
+    shortcut: "4",
+  },
+  {
+    id: "guitar_2",
+    barHex: "#67E8F9",
+    playedHex: "#0E7490",
+    textVar: "var(--stem-guitar-text)",
+    shortcut: "4",
+  },
+];
+
+const SPLIT_SIDEBAR_SPECS: StemSidebarMeta[] = BASE_SIDEBAR_SPECS.flatMap((spec) =>
+  spec.id === "guitar" ? SPLIT_GUITAR_SIDEBAR_SPECS : [spec],
+);
+
 interface StemSidebarProps {
-  tracks: Record<StemName, TrackMixSetting>;
+  tracks: Record<AudioTrackName, TrackMixSetting>;
+  hasSplitGuitars?: boolean;
   collapsed: boolean;
   onToggleCollapse: () => void;
   mixerEngine: StemMixerEngine;
@@ -88,13 +109,14 @@ interface StemSidebarProps {
   coverUrl?: string | null;
   bpm?: number;
   keyLabel?: string;
-  onUpdateTrack: (stem: StemName, patch: Partial<TrackMixSetting>) => void;
+  onUpdateTrack: (stem: AudioTrackName, patch: Partial<TrackMixSetting>) => void;
   onApplyPreset: (preset: "reset" | "no_vocal" | "no_guitar") => void;
   onExportMix: (format: AudioExportFormat) => void;
 }
 
 export function StemSidebar({
   tracks,
+  hasSplitGuitars = false,
   collapsed,
   onToggleCollapse,
   mixerEngine,
@@ -115,19 +137,24 @@ export function StemSidebar({
   onExportMix,
 }: StemSidebarProps) {
   const { messages } = useI18n();
-  const meterRefs = useRef<Partial<Record<StemName, HTMLDivElement | null>>>({});
+  const meterRefs = useRef<Partial<Record<AudioTrackName, HTMLDivElement | null>>>({});
   const resolvedCoverUrl = coverUrl ? resolveApiUrl(coverUrl) : null;
   const [coverFailed, setCoverFailed] = useState(false);
+
+  const sidebarSpecs = hasSplitGuitars ? SPLIT_SIDEBAR_SPECS : BASE_SIDEBAR_SPECS;
 
   useEffect(() => {
     setCoverFailed(false);
   }, [resolvedCoverUrl]);
 
-  const anySolo = STEM_NAMES.some((stem) => tracks[stem].solo);
-  const activeCount = STEM_NAMES.filter((stem) => {
-    const t = tracks[stem];
+  const anySolo = sidebarSpecs.some((spec) => tracks[spec.id].solo);
+  const activeCount = sidebarSpecs.filter((spec) => {
+    const t = tracks[spec.id];
     return !t.muted && t.volume > 0 && (!anySolo || t.solo);
   }).length;
+  const guitarMuted = hasSplitGuitars
+    ? tracks.guitar_1.muted && tracks.guitar_2.muted
+    : tracks.guitar.muted;
 
   useEffect(() => {
     if (collapsed) return;
@@ -135,7 +162,7 @@ export function StemSidebar({
 
     const tickMeters = () => {
       const levels = mixerEngine.getTrackLevels();
-      for (const spec of STEM_SIDEBAR_SPECS) {
+      for (const spec of sidebarSpecs) {
         const el = meterRefs.current[spec.id];
         if (!el) continue;
         const setting = tracks[spec.id];
@@ -151,7 +178,7 @@ export function StemSidebar({
 
     rafId = window.requestAnimationFrame(tickMeters);
     return () => window.cancelAnimationFrame(rafId);
-  }, [anySolo, collapsed, mixerEngine, tracks]);
+  }, [anySolo, collapsed, mixerEngine, sidebarSpecs, tracks]);
 
   if (collapsed) {
     return (
@@ -170,7 +197,7 @@ export function StemSidebar({
         </button>
 
         <div className="sidebar-collapsed-list">
-          {STEM_SIDEBAR_SPECS.map((spec) => {
+          {sidebarSpecs.map((spec) => {
             const setting = tracks[spec.id];
             const isDimmed =
               setting.muted ||
@@ -300,7 +327,7 @@ export function StemSidebar({
         <button
           type="button"
           className={`sidebar-preset-btn ${
-            !tracks.vocals.muted && !tracks.guitar.muted && !anySolo
+            !tracks.vocals.muted && !guitarMuted && !anySolo
               ? "sidebar-preset-btn--active"
               : ""
           }`}
@@ -312,7 +339,7 @@ export function StemSidebar({
         <button
           type="button"
           className={`sidebar-preset-btn ${
-            tracks.vocals.muted && !tracks.guitar.muted
+            tracks.vocals.muted && !guitarMuted
               ? "sidebar-preset-btn--active"
               : ""
           }`}
@@ -324,7 +351,7 @@ export function StemSidebar({
         <button
           type="button"
           className={`sidebar-preset-btn ${
-            tracks.guitar.muted && !tracks.vocals.muted
+            guitarMuted && !tracks.vocals.muted
               ? "sidebar-preset-btn--active"
               : ""
           }`}
@@ -336,7 +363,7 @@ export function StemSidebar({
       </div>
 
       <div className="stem-sidebar-list">
-        {STEM_SIDEBAR_SPECS.map((spec) => {
+        {sidebarSpecs.map((spec) => {
           const setting = tracks[spec.id];
           const volumePct = Math.round(setting.volume * 100);
           const isDimmed =

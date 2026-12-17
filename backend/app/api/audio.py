@@ -8,10 +8,10 @@ from fastapi.responses import FileResponse
 from app.config import Settings, resolve_ffmpeg_bin
 from app.schemas import (
     AudioExportFormat,
+    AudioTrackName,
     EngineInfo,
     ExportMixRequest,
     SeparationEngineId,
-    StemName,
 )
 from app.services.audio_export import (
     build_content_disposition,
@@ -67,7 +67,7 @@ def stream_original_audio(
 def stream_stem(
     request: Request,
     sha256: str,
-    track: StemName,
+    track: AudioTrackName,
     engine: SeparationEngineId = Query(default="htdemucs_6s"),
 ) -> FileResponse:
     cache: CacheManager = request.app.state.cache
@@ -84,7 +84,7 @@ def stream_stem(
 def download_stem(
     request: Request,
     sha256: str,
-    track: StemName,
+    track: AudioTrackName,
     format: AudioExportFormat = Query(default="mp3"),
     engine: SeparationEngineId = Query(default="htdemucs_6s"),
 ) -> FileResponse:
@@ -131,12 +131,18 @@ def export_custom_mix(
     cache: CacheManager = request.app.state.cache
     settings: Settings = request.app.state.settings
 
-    stem_paths = cache.get_all_stem_paths(sha256, body.engine)
-    if stem_paths is None:
+    stem_paths: dict[AudioTrackName, Path] = dict(
+        cache.get_all_stem_paths(sha256, body.engine) or {}
+    )
+    if not stem_paths:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Separated stems not found for sha256={sha256}, engine={body.engine}",
         )
+    split_paths = cache.get_guitar_split_paths(sha256, body.engine)
+    if split_paths:
+        stem_paths["guitar_1"] = split_paths["guitar_1"]
+        stem_paths["guitar_2"] = split_paths["guitar_2"]
 
     try:
         out_path = render_custom_mix(

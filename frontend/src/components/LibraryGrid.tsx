@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Music, Play, Square, Trash2, Zap } from "lucide-react";
+import { Music, Pause, Play, Square, Trash2, Zap } from "lucide-react";
 import { resolveApiUrl } from "../desktop/runtime";
 import { useI18n } from "../i18n/I18nContext";
 import type { LibraryTrackItem } from "../types/api";
@@ -16,6 +16,8 @@ interface LibraryGridProps {
   onOpenTrack: (sha256: string) => void;
   onDeleteTrack: (sha256: string) => void;
   onPrioritizeJob: (jobId: string) => void;
+  onPauseJob?: (jobId: string) => void;
+  onResumeJob?: (jobId: string) => void;
   onCancelJob: (jobId: string) => void;
 }
 
@@ -38,6 +40,8 @@ export function LibraryGrid({
   onOpenTrack,
   onDeleteTrack,
   onPrioritizeJob,
+  onPauseJob,
+  onResumeJob,
   onCancelJob,
 }: LibraryGridProps) {
   const { messages, format } = useI18n();
@@ -107,11 +111,13 @@ export function LibraryGrid({
         const jobStatus = item.active_job_status;
         const isRunning = jobStatus === "running";
         const isQueued = jobStatus === "queued";
+        const isPaused = jobStatus === "paused";
         const isFailed = jobStatus === "failed";
         const isCancelled = isFailed && item.active_job_stage === "cancelled";
         const jobBusy =
           busyJobId !== null && busyJobId === item.active_job_id;
-        const canDelete = !isRunning && !isQueued && !isDeleting && !openingAny;
+        const canDelete =
+          !isRunning && !isQueued && !isPaused && !isDeleting && !openingAny;
 
         const runningLabel =
           item.active_job_type === "transcribe_midi"
@@ -226,6 +232,27 @@ export function LibraryGrid({
               </div>
             )}
 
+            {isPaused && (
+              <div className="library-job-row">
+                <div className="library-job-meta">
+                  <span className="library-status-pill library-status-pill--paused">
+                    {messages.library.statusPaused}
+                  </span>
+                  <span className="library-job-eta mono-num">
+                    {runningPct}%
+                  </span>
+                </div>
+                <div className="library-job-progress-track">
+                  <div
+                    className="library-job-progress-fill"
+                    style={{
+                      width: `${Math.min(100, Math.max(4, runningPct))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
             {isFailed && (
               <div className="library-job-row">
                 <div className="library-job-meta">
@@ -241,7 +268,7 @@ export function LibraryGrid({
               </div>
             )}
 
-            {!isRunning && !isQueued && !isFailed && (
+            {!isRunning && !isQueued && !isPaused && !isFailed && (
               <div className="library-card-badges">
                 {readyComplete ? (
                   <span className="library-status-pill library-status-pill--done">
@@ -291,7 +318,34 @@ export function LibraryGrid({
                 </button>
               )}
 
-              {(isRunning || isQueued) && item.active_job_id && (
+              {(isRunning || isQueued) &&
+                item.active_job_type === "transcribe_midi" &&
+                item.active_job_id &&
+                onPauseJob && (
+                  <button
+                    type="button"
+                    className="library-action-btn"
+                    disabled={jobBusy}
+                    onClick={() => onPauseJob(item.active_job_id!)}
+                  >
+                    <Pause size={11} strokeWidth={1.6} />
+                    {messages.library.pauseBtn}
+                  </button>
+                )}
+
+              {isPaused && item.active_job_id && onResumeJob && (
+                <button
+                  type="button"
+                  className="library-action-btn library-action-btn--primary"
+                  disabled={jobBusy}
+                  onClick={() => onResumeJob(item.active_job_id!)}
+                >
+                  <Play size={11} strokeWidth={1.6} />
+                  {messages.library.resumeBtn}
+                </button>
+              )}
+
+              {(isRunning || isQueued || isPaused) && item.active_job_id && (
                 <button
                   type="button"
                   className="library-action-btn library-action-btn--danger"

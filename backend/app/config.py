@@ -89,6 +89,54 @@ def resolve_ffprobe_bin(configured: str | None = None) -> str:
     return _resolve_media_binary("ffprobe", configured=configured)
 
 
+def resolve_torch_device() -> Literal["cuda", "mps", "cpu"]:
+    """Resolve best available PyTorch compute device: cuda -> mps -> cpu."""
+    try:
+        import torch  # type: ignore[import-not-found]
+    except ImportError:
+        return "cpu"
+
+    if hasattr(torch, "cuda") and torch.cuda.is_available():
+        return "cuda"
+    if hasattr(torch, "backends") and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+def configure_torch_runtime(
+    device: str | None = None,
+) -> Literal["cuda", "mps", "cpu"]:
+    """Configure runtime threading/fallback flags for the active PyTorch device."""
+    resolved: Literal["cuda", "mps", "cpu"]
+    if device in ("cuda", "mps", "cpu"):
+        resolved = device  # type: ignore[assignment]
+    else:
+        resolved = resolve_torch_device()
+
+    if resolved == "mps":
+        os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    elif resolved == "cpu":
+        raw_threads = os.environ.get("LAMINA_CPU_THREADS", "").strip()
+        threads: int | None = None
+        if raw_threads:
+            try:
+                parsed = int(raw_threads)
+                if parsed > 0:
+                    threads = parsed
+            except ValueError:
+                threads = None
+        if threads is None:
+            threads = max(1, int((os.cpu_count() or 2) * 0.75))
+        try:
+            import torch  # type: ignore[import-not-found]
+
+            torch.set_num_threads(threads)
+        except Exception:
+            pass
+
+    return resolved
+
+
 class Settings(BaseSettings):
     """Application settings for Lamina backend."""
 

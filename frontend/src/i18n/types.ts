@@ -6,6 +6,15 @@ export interface Messages {
     libraryBtn: string;
     openNewSong: string;
     backendOffline: string;
+    editBpmKey: string;
+    bpmLabel: string;
+    keyLabel: string;
+    major: string;
+    minor: string;
+    relativeKey: string;
+    apply: string;
+    cancel: string;
+    saving: string;
   };
   upload: {
     formatHint: string;
@@ -44,6 +53,7 @@ export interface Messages {
     building_multitrack: string;
     completed: string;
     cache_hit: string;
+    paused: string;
     cancelled: string;
     failed: string;
     worker_crashed: string;
@@ -56,6 +66,8 @@ export interface Messages {
     drums: string;
     bass: string;
     guitar: string;
+    guitar_1: string;
+    guitar_2: string;
     guitar_lead: string;
     guitar_rhythm: string;
     piano: string;
@@ -100,6 +112,9 @@ export interface Messages {
     keySnapGuitarBassToggle: string;
     multiGuitarToggle: string;
     jobFailedFallback: string;
+    pausedTitle: string;
+    pauseBtn: string;
+    resumeBtn: string;
   };
   transport: {
     play: string;
@@ -182,6 +197,11 @@ export interface Messages {
     upgradeHdBtn: string;
     upgradingHd: string;
     hdDoneBadge: string;
+    tuningLabel: string;
+    tuningAuto: string;
+    tuningStandard: string;
+    tuningEb: string;
+    tuningDropD: string;
   };
   pianoRoll: {
     sectionTitle: string;
@@ -222,10 +242,13 @@ export interface Messages {
     statusTranscribing: string;
     statusQueued: string;
     statusQueuedSimple: string;
+    statusPaused: string;
     statusCancelled: string;
     statusFailed: string;
     openBtn: string;
     prioritizeBtn: string;
+    pauseBtn: string;
+    resumeBtn: string;
     cancelBtn: string;
     loading: string;
     emptyTitle: string;

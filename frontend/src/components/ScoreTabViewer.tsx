@@ -4,7 +4,11 @@ import * as alphaTab from "@coderline/alphatab";
 import { fetchAlphaTex } from "../api/client";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
-import type { AlphaTexResponse, MidiTrackName } from "../types/api";
+import type {
+  AlphaTexResponse,
+  GuitarTuningOption,
+  MidiTrackName,
+} from "../types/api";
 
 interface ScoreTabViewerProps {
   jobId: string | null;
@@ -29,6 +33,12 @@ const TAB_STAVE_TRACKS = new Set<MidiTrackName>([
   "bass",
 ]);
 
+function formatShortTuningLabel(tuningId: string | null | undefined): string {
+  if (tuningId === "eb_standard") return "Eb";
+  if (tuningId === "drop_d") return "Drop D";
+  return "E";
+}
+
 export function ScoreTabViewer({
   jobId,
   availableTracks,
@@ -44,7 +54,7 @@ export function ScoreTabViewer({
   hdEtaText = null,
   onUpgradeHd,
 }: ScoreTabViewerProps) {
-  const { messages } = useI18n();
+  const { messages, format } = useI18n();
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const beatHighlightRef = useRef<HTMLDivElement | null>(null);
@@ -57,6 +67,16 @@ export function ScoreTabViewer({
   const [renderError, setRenderError] = useState<string | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [activeBarDisplay, setActiveBarDisplay] = useState(1);
+  const [guitarTuning, setGuitarTuning] = useState<GuitarTuningOption>("auto");
+
+  const isGuitarTrack =
+    activeTrack === "guitar" ||
+    activeTrack === "guitar_lead" ||
+    activeTrack === "guitar_rhythm";
+
+  useEffect(() => {
+    setGuitarTuning("auto");
+  }, [jobId]);
 
   const barsRef = useRef<AlphaTexResponse["bars"]>([]);
   const onSeekRef = useRef(onSeek);
@@ -81,7 +101,7 @@ export function ScoreTabViewer({
     setFetchError(null);
     setRenderError(null);
 
-    fetchAlphaTex(jobId, activeTrack)
+    fetchAlphaTex(jobId, activeTrack, isGuitarTrack ? guitarTuning : undefined)
       .then((res) => {
         if (!cancelled) {
           setAlphaData(res);
@@ -101,7 +121,7 @@ export function ScoreTabViewer({
     return () => {
       cancelled = true;
     };
-  }, [jobId, activeTrack, scoreVersion, availableTracks.length]);
+  }, [jobId, activeTrack, scoreVersion, availableTracks.length, guitarTuning, isGuitarTrack]);
 
   // Initialize alphaTab API once per container mount
   useEffect(() => {
@@ -381,6 +401,23 @@ export function ScoreTabViewer({
               <Sparkles size={12} strokeWidth={1.5} />
               {messages.score.hdDoneBadge}
             </span>
+          )}
+          {isGuitarTrack && alphaData && (
+            <select
+              className="tuning-select mono-num"
+              aria-label={messages.score.tuningLabel}
+              value={guitarTuning}
+              onChange={(e) => setGuitarTuning(e.target.value as GuitarTuningOption)}
+            >
+              <option value="auto">
+                {format(messages.score.tuningAuto, {
+                  tuning: formatShortTuningLabel(alphaData.tuning_id),
+                })}
+              </option>
+              <option value="standard">{messages.score.tuningStandard}</option>
+              <option value="eb_standard">{messages.score.tuningEb}</option>
+              <option value="drop_d">{messages.score.tuningDropD}</option>
+            </select>
           )}
           {alphaData && (
             <span className="meta-pill mono-num">

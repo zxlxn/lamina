@@ -6,6 +6,7 @@ from typing import Callable
 
 import torch
 
+from app.config import configure_torch_runtime, resolve_torch_device
 from app.schemas import STEM_NAMES, SeparationEngineId, StemName
 
 UnitProgressCallback = Callable[[float, str, int, int, float], None]
@@ -56,7 +57,7 @@ class Htdemucs6sEngine(SeparationEngine):
         from demucs.pretrained import get_model
 
         output_dir.mkdir(parents=True, exist_ok=True)
-        device = "mps" if torch.backends.mps.is_available() else "cpu"
+        device = configure_torch_runtime(resolve_torch_device())
 
         if on_progress:
             on_progress(28.0, "loading_model")
@@ -92,12 +93,19 @@ class Htdemucs6sEngine(SeparationEngine):
             if info.get("state") != "end":
                 return
             done_segments += 1
-            if (
-                done_segments % 4 == 0
-                and hasattr(torch, "mps")
-                and torch.backends.mps.is_available()
-            ):
-                torch.mps.empty_cache()
+            if done_segments % 4 == 0:
+                if (
+                    device == "cuda"
+                    and hasattr(torch, "cuda")
+                    and torch.cuda.is_available()
+                ):
+                    torch.cuda.empty_cache()
+                elif (
+                    device == "mps"
+                    and hasattr(torch, "mps")
+                    and torch.backends.mps.is_available()
+                ):
+                    torch.mps.empty_cache()
             ratio = min(1.0, done_segments / expected_segments)
             pct = round(35.0 + ratio * 47.0, 1)
             if on_progress:

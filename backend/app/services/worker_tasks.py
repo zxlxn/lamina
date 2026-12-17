@@ -32,6 +32,7 @@ def run_isolated_task(
     basic_pitch_onnx_path: str,
     options: dict[str, Any],
     event_queue: Any,
+    job_control_dir: str | None = None,
 ) -> None:
     """Worker entrypoint executed in a spawned child process."""
     os.environ.setdefault("PYTHONUTF8", "1")
@@ -93,8 +94,14 @@ def run_isolated_task(
                     )
                 )
             elif job_type == "separate_stems":
-                from app.services.music_analysis import analyze_bpm_and_key
+                from app.services.music_analysis import (
+                    analyze_bpm_and_key,
+                    refine_music_analysis_from_stems,
+                )
                 from app.services.separation import get_separation_engine
+                from app.services.separation.guitar_stereo_split import (
+                    split_stereo_guitar_audio,
+                )
 
                 engine_id: SeparationEngineId = options.get("engine", "htdemucs_6s")
                 src_path = Path(audio_path)
@@ -151,6 +158,48 @@ def run_isolated_task(
                 stem_paths = engine.separate(**sep_kwargs)
                 cleanup_worker_memory()
 
+                # Stage-2 stem-based BPM/beat-grid & tuning-aware key refinement
+                try:
+                    refined = refine_music_analysis_from_stems(
+                        stem_paths, ffmpeg_bin=ffmpeg_bin
+                    )
+                    if refined.bpm > 0.0 or refined.beat_times:
+                        music_info = refined
+                except Exception:
+                    pass
+                cleanup_worker_memory()
+
+                # Stereo Guitar 1 / Guitar 2 audio separation (soft Wiener mask)
+                guitar_stems: dict[str, str] = {}
+                guitar_peaks: dict[str, list[float]] = {}
+                try:
+                    g_split = split_stereo_guitar_audio(
+                        stem_paths["guitar"],
+                        stems_dir,
+                        ffmpeg_bin=ffmpeg_bin,
+                    )
+                    if (
+                        g_split.is_stereo_split
+                        and g_split.guitar_left_path is not None
+                        and g_split.guitar_right_path is not None
+                    ):
+                        guitar_stems["guitar_1"] = (
+                            f"/api/audio/{sha256}/stems/guitar_1?engine={engine_id}"
+                        )
+                        guitar_stems["guitar_2"] = (
+                            f"/api/audio/{sha256}/stems/guitar_2?engine={engine_id}"
+                        )
+                        guitar_peaks["guitar_1"] = compute_waveform_peaks(
+                            g_split.guitar_left_path, num_bins=240
+                        )
+                        guitar_peaks["guitar_2"] = compute_waveform_peaks(
+                            g_split.guitar_right_path, num_bins=240
+                        )
+                except Exception:
+                    guitar_stems = {}
+                    guitar_peaks = {}
+                cleanup_worker_memory()
+
                 event_queue.put(
                     (
                         "progress",
@@ -176,9 +225,15 @@ def run_isolated_task(
                     "key_mode": music_info.key_mode,
                     "key_label": music_info.key_label,
                     "key_confidence": music_info.key_confidence,
+                    "beat_times": music_info.beat_times,
+                    "downbeat_offset": music_info.downbeat_offset,
+                    "tuning_cents": music_info.tuning_cents,
                     "stems": stem_urls,
                     "peaks": peaks,
                 }
+                if guitar_stems:
+                    result["guitar_stems"] = guitar_stems
+                    result["guitar_peaks"] = guitar_peaks
                 event_queue.put(
                     (
                         "succeeded",
@@ -187,6 +242,7 @@ def run_isolated_task(
                 )
             elif job_type == "transcribe_midi":
                 from app.services.midi import (
+                    JobPausedException,
                     compute_midi_options_hash,
                     run_midi_transcription_pipeline,
                 )
@@ -211,11 +267,26 @@ def run_isolated_task(
                     "minor" if sep_meta.get("key_mode") == "minor" else "major"
                 )
                 key_label = str(sep_meta.get("key_label") or f"{key_tonic} {key_mode}")
+                beat_times = [float(b) for b in (sep_meta.get("beat_times") or [])]
+                downbeat_offset = float(sep_meta.get("downbeat_offset") or 0.0)
 
                 options_hash = compute_midi_options_hash(midi_opts)
                 midi_dir = cache.get_midi_dir(sha256, options_hash)
 
+                checkpoint_path = (
+                    Path(job_control_dir) / "checkpoint.json"
+                    if job_control_dir
+                    else None
+                )
+                pause_flag_path = (
+                    Path(job_control_dir) / "pause.flag"
+                    if job_control_dir
+                    else None
+                )
+                last_progress = {"value": 10.0}
+
                 def _emit_midi_progress(pct: float, stage: str) -> None:
+                    last_progress["value"] = float(pct)
                     event_queue.put(
                         (
                             "progress",
@@ -230,6 +301,7 @@ def run_isolated_task(
                     total_units: int,
                     post_seconds: float = 4.0,
                 ) -> None:
+                    last_progress["value"] = float(pct)
                     event_queue.put(
                         (
                             "progress",
@@ -243,20 +315,39 @@ def run_isolated_task(
                         )
                     )
 
-                result = run_midi_transcription_pipeline(
-                    sha256=sha256,
-                    stem_paths=stem_paths,
-                    midi_dir=midi_dir,
-                    options=midi_opts,
-                    bpm=bpm,
-                    key_tonic=key_tonic,
-                    key_mode=key_mode,
-                    key_label=key_label,
-                    onnx_model_path=Path(basic_pitch_onnx_path),
-                    ffmpeg_bin=ffmpeg_bin,
-                    on_progress=_emit_midi_progress,
-                    on_unit_progress=_emit_midi_unit_progress,
-                )
+                try:
+                    result = run_midi_transcription_pipeline(
+                        sha256=sha256,
+                        stem_paths=stem_paths,
+                        midi_dir=midi_dir,
+                        options=midi_opts,
+                        bpm=bpm,
+                        key_tonic=key_tonic,
+                        key_mode=key_mode,
+                        key_label=key_label,
+                        onnx_model_path=Path(basic_pitch_onnx_path),
+                        ffmpeg_bin=ffmpeg_bin,
+                        on_progress=_emit_midi_progress,
+                        on_unit_progress=_emit_midi_unit_progress,
+                        beat_times=beat_times,
+                        downbeat_offset=downbeat_offset,
+                        checkpoint_path=checkpoint_path,
+                        pause_flag_path=pause_flag_path,
+                    )
+                except JobPausedException:
+                    cleanup_worker_memory()
+                    event_queue.put(
+                        (
+                            "paused",
+                            {
+                                "worker_pid": worker_pid,
+                                "progress": last_progress["value"],
+                                "stage": "paused",
+                            },
+                        )
+                    )
+                    return
+
                 result["worker_pid"] = worker_pid
                 event_queue.put(
                     (

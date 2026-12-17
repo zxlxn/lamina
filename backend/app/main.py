@@ -10,6 +10,7 @@ from app.api.catalog import router as catalog_router
 from app.api.jobs import router as jobs_router
 from app.api.library import router as library_router
 from app.api.midi import router as midi_router
+from app.api.tracks import router as tracks_router
 from app.api.uploads import router as uploads_router
 from app.config import Settings, resolve_ffmpeg_bin, resolve_ffprobe_bin
 from app.schemas import HealthResponse
@@ -71,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(midi_router)
     app.include_router(catalog_router)
     app.include_router(library_router)
+    app.include_router(tracks_router)
     return app
 
 

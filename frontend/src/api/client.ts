@@ -10,6 +10,7 @@ import type {
   CatalogSuggestionsResponse,
   EngineInfo,
   ExportMixRequest,
+  GuitarTuningOption,
   HealthResponse,
   JobCreateRequest,
   JobRecord,
@@ -26,6 +27,8 @@ import type {
   SeparationEngineId,
   SeparationResult,
   StemName,
+  TrackAnalysisPatchRequest,
+  TrackAnalysisPatchResponse,
   TrackEnrichmentResponse,
   UploadResponse,
 } from "../types/api";
@@ -56,7 +59,14 @@ function normalizeSeparationResult(result: SeparationResult): SeparationResult {
   for (const key of Object.keys(stems) as Array<keyof typeof stems>) {
     stems[key] = resolveApiUrl(stems[key]);
   }
-  return { ...result, stems };
+  let guitar_stems = result.guitar_stems;
+  if (guitar_stems) {
+    const nextGuitar = { ...guitar_stems };
+    if (nextGuitar.guitar_1) nextGuitar.guitar_1 = resolveApiUrl(nextGuitar.guitar_1);
+    if (nextGuitar.guitar_2) nextGuitar.guitar_2 = resolveApiUrl(nextGuitar.guitar_2);
+    guitar_stems = nextGuitar;
+  }
+  return { ...result, stems, guitar_stems };
 }
 
 function normalizeMidiResult(
@@ -192,6 +202,50 @@ export async function prioritizeJob(jobId: string): Promise<JobRecord> {
   return normalizeJobRecord((await res.json()) as JobRecord);
 }
 
+export async function pauseJob(jobId: string): Promise<JobRecord> {
+  const res = await fetch(
+    resolveApiUrl(`/api/jobs/${encodeURIComponent(jobId)}/pause`),
+    {
+      method: "POST",
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return normalizeJobRecord((await res.json()) as JobRecord);
+}
+
+export async function resumeJob(jobId: string): Promise<JobRecord> {
+  const res = await fetch(
+    resolveApiUrl(`/api/jobs/${encodeURIComponent(jobId)}/resume`),
+    {
+      method: "POST",
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return normalizeJobRecord((await res.json()) as JobRecord);
+}
+
+export async function patchTrackAnalysis(
+  sha256: string,
+  payload: TrackAnalysisPatchRequest,
+): Promise<TrackAnalysisPatchResponse> {
+  const res = await fetch(
+    resolveApiUrl(`/api/tracks/${encodeURIComponent(sha256)}/analysis`),
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return (await res.json()) as TrackAnalysisPatchResponse;
+}
+
 export function getOriginalAudioUrl(sha256: string): string {
   return resolveApiUrl(`/api/audio/${encodeURIComponent(sha256)}/original`);
 }
@@ -208,7 +262,7 @@ export function getStemStreamUrl(
 
 export function getStemDownloadUrl(
   sha256: string,
-  track: StemName,
+  track: string,
   format: AudioExportFormat,
   engine: SeparationEngineId,
 ): string {
@@ -257,10 +311,11 @@ export async function fetchMidiNotes(jobId: string): Promise<MidiNotesResponse> 
 export async function fetchAlphaTex(
   jobId: string,
   track: MidiTrackName,
+  tuning: GuitarTuningOption = "auto",
 ): Promise<AlphaTexResponse> {
   const res = await fetch(
     resolveApiUrl(
-      `/api/midi/${encodeURIComponent(jobId)}/alphatex?track=${encodeURIComponent(track)}`,
+      `/api/midi/${encodeURIComponent(jobId)}/alphatex?track=${encodeURIComponent(track)}&tuning=${encodeURIComponent(tuning)}`,
     ),
   );
   if (!res.ok) {

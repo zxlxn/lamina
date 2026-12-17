@@ -27,11 +27,20 @@ export type MidiTrackName =
   | "piano"
   | "other";
 
+export type GuitarSplitStemName = "guitar_1" | "guitar_2";
+export type AudioTrackName = StemName | GuitarSplitStemName;
+
+export type GuitarTuningId = "standard" | "eb_standard" | "drop_d";
+export type GuitarTuningOption = "auto" | GuitarTuningId;
+
 export type QuantizeGrid = "off" | "1/8" | "1/16";
 export type MidiEngineId = "dettato" | "basic_pitch";
 export type MidiBackendType =
+  | "dettato_cuda"
   | "dettato_mps"
   | "dettato_cpu"
+  | "onnx_cuda"
+  | "onnx_dml"
   | "onnx_coreml"
   | "onnx_cpu"
   | "dsp_fallback";
@@ -62,7 +71,7 @@ export type JobType =
   | "separate_stems"
   | "transcribe_midi"
   | "echo_check";
-export type JobStatus = "queued" | "running" | "succeeded" | "failed";
+export type JobStatus = "queued" | "running" | "paused" | "succeeded" | "failed";
 
 export interface JobCreateRequest {
   sha256: string;
@@ -80,8 +89,30 @@ export interface SeparationResult {
   key_mode: "major" | "minor";
   key_label: string;
   key_confidence: number;
+  beat_times?: number[];
+  downbeat_offset?: number;
+  tuning_cents?: number;
   stems: Record<StemName, string>;
   peaks: Record<StemName, number[]>;
+  guitar_stems?: Partial<Record<GuitarSplitStemName, string>>;
+  guitar_peaks?: Partial<Record<GuitarSplitStemName, number[]>>;
+}
+
+export interface TrackAnalysisPatchRequest {
+  bpm: number;
+  key_tonic: string;
+  key_mode: "major" | "minor";
+  requantize_midi?: boolean;
+}
+
+export interface TrackAnalysisPatchResponse {
+  sha256: string;
+  bpm: number;
+  key_tonic: string;
+  key_mode: "major" | "minor";
+  key_label: string;
+  midi_requantized: boolean;
+  midi_job_id: string | null;
 }
 
 export interface MidiEngineInfo {
@@ -187,7 +218,7 @@ export interface TrackMixSetting {
 export interface ExportMixRequest {
   engine: SeparationEngineId;
   format: AudioExportFormat;
-  tracks: Record<StemName, TrackMixSetting>;
+  tracks: Partial<Record<AudioTrackName, TrackMixSetting>>;
 }
 
 export interface NoteEventDto {
@@ -242,6 +273,7 @@ export interface AlphaTexResponse {
   bars: ScoreBarTiming[];
   alphatex: string;
   fingerings: FrettedNoteDto[];
+  tuning_id?: string | null;
 }
 
 export type CatalogFilter = "songs" | "albums" | "artists";
@@ -346,7 +378,7 @@ export interface LibraryTrackItem {
   updated_at: number;
   active_job_id: string | null;
   active_job_type: JobType | null;
-  active_job_status: "running" | "queued" | "failed" | null;
+  active_job_status: "running" | "queued" | "paused" | "failed" | null;
   active_job_stage: string | null;
   active_job_progress: number | null;
   active_job_eta_seconds: number | null;

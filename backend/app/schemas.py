@@ -5,6 +5,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 StemName = Literal["vocals", "drums", "bass", "guitar", "piano", "other"]
+AudioTrackName = Literal[
+    "vocals", "drums", "bass", "guitar", "piano", "other", "guitar_1", "guitar_2"
+]
 STEM_NAMES: tuple[StemName, ...] = (
     "vocals",
     "drums",
@@ -27,18 +30,24 @@ MidiTrackName = Literal[
 QuantizeGrid = Literal["off", "1/8", "1/16"]
 MidiEngineId = Literal["dettato", "basic_pitch"]
 MidiBackendType = Literal[
+    "dettato_cuda",
     "dettato_mps",
     "dettato_cpu",
+    "onnx_cuda",
+    "onnx_dml",
     "onnx_coreml",
     "onnx_cpu",
     "dsp_fallback",
 ]
 
+GuitarTuningId = Literal["standard", "eb_standard", "drop_d"]
+GuitarTuningOption = Literal["auto", "standard", "eb_standard", "drop_d"]
+
 SeparationEngineId = Literal["htdemucs_6s", "roformer_hybrid"]
 AudioExportFormat = Literal["mp3", "wav"]
 
 JobType = Literal["analyze_metadata", "separate_stems", "transcribe_midi", "echo_check"]
-JobStatus = Literal["queued", "running", "succeeded", "failed"]
+JobStatus = Literal["queued", "running", "paused", "succeeded", "failed"]
 
 
 class AudioMetadata(BaseModel):
@@ -65,6 +74,26 @@ class MusicAnalysisResult(BaseModel):
     key_mode: Literal["major", "minor"]
     key_label: str
     key_confidence: float
+    beat_times: list[float] = Field(default_factory=list)
+    downbeat_offset: float = 0.0
+    tuning_cents: float = 0.0
+
+
+class TrackAnalysisPatchRequest(BaseModel):
+    bpm: float = Field(..., ge=20.0, le=320.0)
+    key_tonic: str = Field(..., min_length=1, max_length=4)
+    key_mode: Literal["major", "minor"]
+    requantize_midi: bool = True
+
+
+class TrackAnalysisPatchResponse(BaseModel):
+    sha256: str
+    bpm: float
+    key_tonic: str
+    key_mode: Literal["major", "minor"]
+    key_label: str
+    midi_requantized: bool = False
+    midi_job_id: str | None = None
 
 
 class TrackMixSetting(BaseModel):
@@ -76,7 +105,7 @@ class TrackMixSetting(BaseModel):
 class ExportMixRequest(BaseModel):
     engine: SeparationEngineId = "htdemucs_6s"
     format: AudioExportFormat = "mp3"
-    tracks: dict[StemName, TrackMixSetting]
+    tracks: dict[AudioTrackName, TrackMixSetting]
 
 
 class EngineInfo(BaseModel):
@@ -228,6 +257,7 @@ class AlphaTexResponse(BaseModel):
     bars: list[ScoreBarTiming]
     alphatex: str
     fingerings: list[FrettedNoteDto]
+    tuning_id: str | None = None
 
 
 CatalogFilter = Literal["songs", "albums", "artists"]
@@ -342,7 +372,7 @@ class LibraryTrackItem(BaseModel):
     updated_at: float
     active_job_id: str | None = None
     active_job_type: JobType | None = None
-    active_job_status: Literal["running", "queued", "failed"] | None = None
+    active_job_status: Literal["running", "queued", "paused", "failed"] | None = None
     active_job_stage: str | None = None
     active_job_progress: float | None = None
     active_job_eta_seconds: float | None = None

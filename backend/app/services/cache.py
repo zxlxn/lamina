@@ -12,9 +12,9 @@ from typing import Any
 from app.schemas import (
     AudioExportFormat,
     AudioMetadata,
+    AudioTrackName,
     MidiTrackName,
     STEM_NAMES,
-    StemName,
     UploadResponse,
 )
 
@@ -59,9 +59,27 @@ class CacheManager:
     def get_stems_dir(self, sha256: str, engine: str) -> Path:
         return self._entry_dir(sha256) / "stems" / engine
 
-    def get_stem_path(self, sha256: str, engine: str, track: StemName) -> Path | None:
-        candidate = self.get_stems_dir(sha256, engine) / f"{track}.wav"
+    def get_stem_path(
+        self, sha256: str, engine: str, track: AudioTrackName
+    ) -> Path | None:
+        stems_dir = self.get_stems_dir(sha256, engine)
+        if track == "guitar_1":
+            candidate = stems_dir / "guitar_left.wav"
+        elif track == "guitar_2":
+            candidate = stems_dir / "guitar_right.wav"
+        else:
+            candidate = stems_dir / f"{track}.wav"
         return candidate if candidate.exists() else None
+
+    def get_guitar_split_paths(
+        self, sha256: str, engine: str
+    ) -> dict[str, Path] | None:
+        stems_dir = self.get_stems_dir(sha256, engine)
+        left_p = stems_dir / "guitar_left.wav"
+        right_p = stems_dir / "guitar_right.wav"
+        if left_p.exists() and right_p.exists():
+            return {"guitar_1": left_p, "guitar_2": right_p}
+        return None
 
     def get_all_stem_paths(
         self, sha256: str, engine: str
@@ -79,7 +97,7 @@ class CacheManager:
         self,
         sha256: str,
         engine: str,
-        track: StemName,
+        track: AudioTrackName,
         fmt: AudioExportFormat,
     ) -> Path:
         return self._entry_dir(sha256) / "exports" / engine / f"{track}.{fmt}"

@@ -12,22 +12,21 @@ import { downloadFileFromApi, getStemDownloadUrl } from "../api/client";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
 import {
-  STEM_NAMES,
   type AudioExportFormat,
+  type AudioTrackName,
   type SeparationEngineId,
   type SeparationResult,
-  type StemName,
   type TrackMixSetting,
 } from "../types/api";
 
 interface StemStyleMeta {
-  id: StemName;
+  id: AudioTrackName;
   barHex: string;
   playedHex: string;
   textVar: string;
 }
 
-const STEM_STYLES: StemStyleMeta[] = [
+const BASE_STEM_STYLES: StemStyleMeta[] = [
   {
     id: "vocals",
     barHex: "#5EEAD4",
@@ -66,6 +65,25 @@ const STEM_STYLES: StemStyleMeta[] = [
   },
 ];
 
+const SPLIT_GUITAR_STYLES: StemStyleMeta[] = [
+  {
+    id: "guitar_1",
+    barHex: "#7DD3FC",
+    playedHex: "#0369A1",
+    textVar: "var(--stem-guitar-text)",
+  },
+  {
+    id: "guitar_2",
+    barHex: "#67E8F9",
+    playedHex: "#0E7490",
+    textVar: "var(--stem-guitar-text)",
+  },
+];
+
+const SPLIT_STEM_STYLES: StemStyleMeta[] = BASE_STEM_STYLES.flatMap((spec) =>
+  spec.id === "guitar" ? SPLIT_GUITAR_STYLES : [spec],
+);
+
 interface StemMixerProps {
   sha256: string | null;
   engine: SeparationEngineId;
@@ -79,10 +97,10 @@ interface StemMixerProps {
   stemsLoadProgress: { loaded: number; total: number };
   mixerError: string | null;
   exportingFormat: AudioExportFormat | null;
-  tracks: Record<StemName, TrackMixSetting>;
+  tracks: Record<AudioTrackName, TrackMixSetting>;
   durationSeconds: number;
   mixerEngine: StemMixerEngine;
-  onUpdateTrack: (stem: StemName, patch: Partial<TrackMixSetting>) => void;
+  onUpdateTrack: (stem: AudioTrackName, patch: Partial<TrackMixSetting>) => void;
   onApplyPreset: (preset: "reset" | "no_vocal" | "no_guitar") => void;
   onExportMix: (format: AudioExportFormat) => void;
   onSeek: (seconds: number) => void;
@@ -160,13 +178,18 @@ export function StemMixer({
   onSeek,
 }: StemMixerProps) {
   const { messages, format } = useI18n();
-  const canvasRefs = useRef<Partial<Record<StemName, HTMLCanvasElement | null>>>({});
-  const meterRefs = useRef<Partial<Record<StemName, HTMLDivElement | null>>>({});
+  const canvasRefs = useRef<Partial<Record<AudioTrackName, HTMLCanvasElement | null>>>({});
+  const meterRefs = useRef<Partial<Record<AudioTrackName, HTMLDivElement | null>>>({});
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
+  const hasSplitGuitars = Boolean(
+    separation?.guitar_stems?.guitar_1 && separation?.guitar_stems?.guitar_2,
+  );
+  const activeStyles = hasSplitGuitars ? SPLIT_STEM_STYLES : BASE_STEM_STYLES;
+
   const handleStemDownload = async (
-    stem: StemName,
+    stem: AudioTrackName,
     ext: AudioExportFormat,
   ) => {
     if (!sha256) return;
@@ -185,7 +208,7 @@ export function StemMixer({
     }
   };
 
-  const anySolo = STEM_NAMES.some((stem) => tracks[stem].solo);
+  const anySolo = activeStyles.some((spec) => tracks[spec.id].solo);
 
   useEffect(() => {
     let rafId = 0;
@@ -199,7 +222,7 @@ export function StemMixer({
 
       const levels = mixerEngine.getTrackLevels();
 
-      for (const spec of STEM_STYLES) {
+      for (const spec of activeStyles) {
         const canvas = canvasRefs.current[spec.id];
         const setting = tracks[spec.id];
         const isDimmed =
@@ -208,9 +231,13 @@ export function StemMixer({
           (anySolo && !setting.solo);
 
         if (canvas) {
+          const peaks =
+            spec.id === "guitar_1" || spec.id === "guitar_2"
+              ? separation?.guitar_peaks?.[spec.id]
+              : separation?.peaks?.[spec.id];
           drawWaveform(
             canvas,
-            separation?.peaks?.[spec.id],
+            peaks,
             spec.barHex,
             spec.playedHex,
             playRatio,
@@ -230,7 +257,7 @@ export function StemMixer({
 
     rafId = window.requestAnimationFrame(renderFrame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [anySolo, durationSeconds, mixerEngine, separation, tracks]);
+  }, [activeStyles, anySolo, durationSeconds, mixerEngine, separation, tracks]);
 
   const handleWaveformClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!mixerReady || durationSeconds <= 0) return;
@@ -243,10 +270,13 @@ export function StemMixer({
   };
 
   const hasSeparation = separation !== null && sha256 !== null;
-  const activeCount = STEM_NAMES.filter((s) => {
-    const t = tracks[s];
+  const activeCount = activeStyles.filter((spec) => {
+    const t = tracks[spec.id];
     return !t.muted && t.volume > 0 && (!anySolo || t.solo);
   }).length;
+  const guitarMuted = hasSplitGuitars
+    ? tracks.guitar_1.muted && tracks.guitar_2.muted
+    : tracks.guitar.muted;
 
   return (
     <section className="surface-card" aria-label={messages.mixer.sectionTitle}>
@@ -317,7 +347,7 @@ export function StemMixer({
             </button>
             <button
               type="button"
-              className={`btn ${tracks.vocals.muted && !tracks.guitar.muted ? "btn--active" : ""}`}
+              className={`btn ${tracks.vocals.muted && !guitarMuted ? "btn--active" : ""}`}
               onClick={() => onApplyPreset("no_vocal")}
             >
               <MicOff size={13} strokeWidth={1.5} />
@@ -325,7 +355,7 @@ export function StemMixer({
             </button>
             <button
               type="button"
-              className={`btn ${tracks.guitar.muted && !tracks.vocals.muted ? "btn--active" : ""}`}
+              className={`btn ${guitarMuted && !tracks.vocals.muted ? "btn--active" : ""}`}
               onClick={() => onApplyPreset("no_guitar")}
             >
               <Guitar size={13} strokeWidth={1.5} />
@@ -367,7 +397,7 @@ export function StemMixer({
       )}
 
       <div className="stem-list">
-        {STEM_STYLES.map((spec) => {
+        {activeStyles.map((spec) => {
           const setting = tracks[spec.id];
           const volumePct = Math.round(setting.volume * 100);
           const isDimmed =

@@ -13,6 +13,7 @@ from app.schemas import (
     MidiTrackName,
     StemName,
 )
+from app.services.cache import write_json_atomic
 from app.services.midi.cleaner import (
     NO_DEFAULT_KEY_SNAP_TRACKS,
     clean_notes,
@@ -20,6 +21,7 @@ from app.services.midi.cleaner import (
 from app.services.midi.dettato_transcriber import (
     DETTATO_SR,
     DettatoPitchedTranscriber,
+    JobPausedException,
     count_active_chunks,
     is_dettato_available,
     load_mono_16k,
@@ -35,7 +37,11 @@ from app.services.midi.guitar_preprocess import (
     merge_sustain_notes,
     preprocess_guitar_audio,
 )
-from app.services.midi.multi_guitar_split import split_guitar_notes
+from app.services.midi.multi_guitar_split import (
+    _chord_density,
+    _enforce_fretboard_playability,
+    split_guitar_notes,
+)
 from app.services.midi.pitched_transcriber import transcribe_pitched
 from app.services.midi.types import NoteEvent
 from app.services.separation.base import cleanup_memory
@@ -52,7 +58,7 @@ def list_midi_engines() -> list[MidiEngineInfo]:
             id="dettato",
             available=dettato_ready,
             detail=(
-                "Dettato HD (Stage 1 Transcriber + Stage 2 Evidence, 30s MPS chunked)"
+                "Dettato HD (Stage 1 Transcriber + Stage 2 Evidence, 30s chunked)"
                 if dettato_ready
                 else "dettato package is not installed"
             ),
@@ -60,7 +66,7 @@ def list_midi_engines() -> list[MidiEngineInfo]:
         MidiEngineInfo(
             id="basic_pitch",
             available=True,
-            detail="Basic Pitch ONNX (CoreML/CPU) with DSP Pitch Fallback",
+            detail="Basic Pitch ONNX (CUDA/DML/CoreML/CPU) with DSP Pitch Fallback",
         ),
     ]
 
@@ -68,6 +74,32 @@ def list_midi_engines() -> list[MidiEngineInfo]:
 def compute_midi_options_hash(options: MidiCleanOptions) -> str:
     canonical = json.dumps(options.model_dump(), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+def _serialize_notes(notes: list[NoteEvent]) -> list[dict[str, Any]]:
+    return [
+        {
+            "pitch": int(n.pitch),
+            "start": float(n.start),
+            "end": float(n.end),
+            "velocity": int(n.velocity),
+            "pan_score": float(n.pan_score),
+        }
+        for n in notes
+    ]
+
+
+def _deserialize_notes(raw: list[dict[str, Any]]) -> list[NoteEvent]:
+    return [
+        NoteEvent(
+            pitch=int(n["pitch"]),
+            start=float(n["start"]),
+            end=float(n["end"]),
+            velocity=int(n.get("velocity", 90)),
+            pan_score=float(n.get("pan_score", 0.0)),
+        )
+        for n in raw
+    ]
 
 
 def run_midi_transcription_pipeline(
@@ -83,15 +115,63 @@ def run_midi_transcription_pipeline(
     ffmpeg_bin: str = "ffmpeg",
     on_progress: ProgressCallback | None = None,
     on_unit_progress: UnitProgressCallback | None = None,
+    beat_times: list[float] | None = None,
+    downbeat_offset: float = 0.0,
+    checkpoint_path: Path | None = None,
+    pause_flag_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Transcribe all 6 stems (Dettato HD for lead stems + fast Basic Pitch for other), split & clean."""
+    """Transcribe all 6 stems (Dettato HD + stereo guitar split + beat-grid clean), supporting Pause/Resume checkpoints."""
     options_hash = compute_midi_options_hash(options)
     midi_dir.mkdir(parents=True, exist_ok=True)
 
+    def _should_pause() -> bool:
+        return pause_flag_path is not None and pause_flag_path.exists()
+
+    checkpoint: dict[str, Any] = {
+        "sha256": sha256,
+        "options_hash": options_hash,
+        "completed_stems": {},
+        "backends_used": [],
+        "backend_details": [],
+        "guitar_split_stats": {},
+        "in_progress": None,
+    }
+    if checkpoint_path is not None and checkpoint_path.exists():
+        try:
+            loaded = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            if (
+                loaded.get("sha256") == sha256
+                and loaded.get("options_hash") == options_hash
+            ):
+                checkpoint.update(loaded)
+        except Exception:
+            pass
+
+    def _save_checkpoint() -> None:
+        if checkpoint_path is not None:
+            write_json_atomic(checkpoint_path, checkpoint)
+
+    completed_stems: dict[str, list[dict[str, Any]]] = dict(
+        checkpoint.get("completed_stems") or {}
+    )
+    backends_used: list[MidiBackendType] = list(checkpoint.get("backends_used") or [])
+    backend_details: list[str] = list(checkpoint.get("backend_details") or [])
+    guitar_split_stats: dict[str, Any] = dict(
+        checkpoint.get("guitar_split_stats") or {}
+    )
+
     raw_tracks: dict[MidiTrackName, list[NoteEvent]] = {}
-    backends_used: list[MidiBackendType] = []
-    backend_details: list[str] = []
-    guitar_split_stats: dict[str, Any] = {}
+    for k, v in completed_stems.items():
+        if k in ("vocals", "drums", "bass", "guitar", "guitar_lead", "guitar_rhythm", "piano", "other"):
+            raw_tracks[k] = _deserialize_notes(v)  # type: ignore[index]
+
+    guitar_left_wav = stem_paths["guitar"].parent / "guitar_left.wav"
+    guitar_right_wav = stem_paths["guitar"].parent / "guitar_right.wav"
+    has_stereo_guitar_split = (
+        options.multi_guitar_split
+        and guitar_left_wav.exists()
+        and guitar_right_wav.exists()
+    )
 
     pitched_steps: list[tuple[StemName, float, float, str]] = [
         ("vocals", 12.0, 27.0, "transcribing_vocals"),
@@ -119,86 +199,239 @@ def run_midi_transcription_pipeline(
             dettato_runner = DettatoPitchedTranscriber()
             dettato_runner.load_models()
         except Exception as exc:
-            dettato_load_error = f"Dettato failed to load ({type(exc).__name__}: {exc}); fell back to Basic Pitch/DSP"
+            dettato_load_error = (
+                f"Dettato failed to load ({type(exc).__name__}: {exc}); "
+                "fell back to Basic Pitch/DSP"
+            )
             if dettato_runner is not None:
                 dettato_runner.close()
             dettato_runner = None
+
+    def _transcribe_single_source(
+        source_key: str,
+        audio_path: Path,
+        stem_for_bounds: StemName,
+        p_start: float,
+        p_end: float,
+        stage_label: str,
+        apply_guitar_pre: bool = False,
+    ) -> tuple[list[NoteEvent], MidiBackendType, str]:
+        nonlocal inferred_done
+        preloaded_arr: tuple[Any, int] | None = None
+        if apply_guitar_pre and options.guitar_de_distortion:
+            if on_progress:
+                on_progress(p_start, "preprocessing_guitar")
+            y_g16 = load_mono_16k(audio_path, ffmpeg_bin=ffmpeg_bin)
+            y_g16 = preprocess_guitar_audio(y_g16, sr=DETTATO_SR)
+            preloaded_arr = (y_g16, DETTATO_SR)
+
+        in_prog = checkpoint.get("in_progress")
+        initial_chunks: dict[int, list[NoteEvent]] | None = None
+        if isinstance(in_prog, dict) and in_prog.get("key") == source_key:
+            raw_chunk_map = in_prog.get("chunks") or {}
+            initial_chunks = {
+                int(ck): _deserialize_notes(cv) for ck, cv in raw_chunk_map.items()
+            }
+        else:
+            checkpoint["in_progress"] = {"key": source_key, "chunks": {}}
+
+        def _on_chunk_checkpoint(chunk_idx: int, chunk_notes: list[NoteEvent]) -> None:
+            cur_prog = checkpoint.get("in_progress")
+            if not isinstance(cur_prog, dict) or cur_prog.get("key") != source_key:
+                cur_prog = {"key": source_key, "chunks": {}}
+                checkpoint["in_progress"] = cur_prog
+            cur_prog["chunks"][str(chunk_idx)] = _serialize_notes(chunk_notes)
+            _save_checkpoint()
+
+        if dettato_runner is not None and stem_for_bounds in DETTATO_PRECISION_STEMS:
+            if preloaded_arr is not None:
+                y_arr, sr_val = preloaded_arr
+            else:
+                y_arr = load_mono_16k(audio_path, ffmpeg_bin=ffmpeg_bin)
+                sr_val = DETTATO_SR
+
+            def _on_dettato_chunk(
+                _idx: int,
+                _tot: int,
+                c_stage: str,
+                was_inferred: bool,
+            ) -> None:
+                nonlocal inferred_done
+                if not was_inferred:
+                    return
+                inferred_done += 1
+                if on_unit_progress and total_infer_chunks > 0:
+                    unit_pct = 12.0 + min(1.0, inferred_done / total_infer_chunks) * 62.0
+                    on_unit_progress(
+                        round(unit_pct, 1),
+                        c_stage,
+                        inferred_done,
+                        total_infer_chunks,
+                        4.0,
+                    )
+
+            notes, backend, detail = dettato_runner.transcribe_array(
+                y_arr,
+                sr=sr_val,
+                stem_name=stem_for_bounds,
+                on_progress=on_progress,
+                progress_range=(p_start, p_end),
+                on_chunk_done=_on_dettato_chunk,
+                initial_chunk_notes=initial_chunks,
+                on_checkpoint=_on_chunk_checkpoint,
+                should_pause=_should_pause,
+            )
+            del y_arr
+        else:
+            if _should_pause():
+                raise JobPausedException("Transcription paused before stem")
+            notes, backend, detail = transcribe_pitched(
+                audio_path=audio_path,
+                stem_name=stem_for_bounds,
+                onnx_model_path=onnx_model_path,
+                ffmpeg_bin=ffmpeg_bin,
+                preloaded_audio=preloaded_arr,
+            )
+            if stem_for_bounds == "other" and dettato_runner is not None:
+                detail = f"Fast other-stem pass | {detail}"
+            elif dettato_load_error:
+                detail = f"{dettato_load_error} | {detail}"
+
+        del preloaded_arr
+        checkpoint["in_progress"] = None
+        return notes, backend, detail
 
     try:
         if dettato_runner is not None:
             for stem, _ps, _pe, _st in pitched_steps:
                 if stem not in DETTATO_PRECISION_STEMS:
                     continue
-                y_scan = load_mono_16k(stem_paths[stem], ffmpeg_bin=ffmpeg_bin)
-                if stem == "guitar" and options.guitar_de_distortion:
-                    y_scan = preprocess_guitar_audio(y_scan, sr=DETTATO_SR)
-                total_infer_chunks += count_active_chunks(y_scan, sr=DETTATO_SR)
-                del y_scan
+                if stem == "guitar" and has_stereo_guitar_split:
+                    for side_path in (guitar_left_wav, guitar_right_wav):
+                        y_scan = load_mono_16k(side_path, ffmpeg_bin=ffmpeg_bin)
+                        if options.guitar_de_distortion:
+                            y_scan = preprocess_guitar_audio(y_scan, sr=DETTATO_SR)
+                        total_infer_chunks += count_active_chunks(y_scan, sr=DETTATO_SR)
+                        del y_scan
+                else:
+                    y_scan = load_mono_16k(stem_paths[stem], ffmpeg_bin=ffmpeg_bin)
+                    if stem == "guitar" and options.guitar_de_distortion:
+                        y_scan = preprocess_guitar_audio(y_scan, sr=DETTATO_SR)
+                    total_infer_chunks += count_active_chunks(y_scan, sr=DETTATO_SR)
+                    del y_scan
             if on_unit_progress and total_infer_chunks > 0:
                 on_unit_progress(12.0, "transcribing_vocals", 0, total_infer_chunks, 4.0)
 
         for stem, p_start, p_end, stage in pitched_steps:
+            if _should_pause():
+                raise JobPausedException(f"Transcription paused before {stem}")
+
+            # Skip stem if already completed in checkpoint
+            if stem == "guitar" and options.multi_guitar_split:
+                if "guitar_lead" in completed_stems and "guitar_rhythm" in completed_stems:
+                    continue
+            elif stem in completed_stems:
+                continue
+
             if on_progress:
                 on_progress(p_start, stage)
 
-            preloaded_guitar: tuple[Any, int] | None = None
-            if stem == "guitar" and options.guitar_de_distortion:
-                if on_progress:
-                    on_progress(p_start, "preprocessing_guitar")
-                y_g16 = load_mono_16k(stem_paths["guitar"], ffmpeg_bin=ffmpeg_bin)
-                y_g16 = preprocess_guitar_audio(y_g16, sr=DETTATO_SR)
-                preloaded_guitar = (y_g16, DETTATO_SR)
-
-            if dettato_runner is not None and stem in DETTATO_PRECISION_STEMS:
-                if preloaded_guitar is not None:
-                    y_arr, sr_val = preloaded_guitar
+            if stem == "guitar" and has_stereo_guitar_split:
+                mid_p = 0.5 * (p_start + p_end)
+                if "guitar_left_tmp" in completed_stems:
+                    left_notes = _deserialize_notes(completed_stems["guitar_left_tmp"])
                 else:
-                    y_arr = load_mono_16k(stem_paths[stem], ffmpeg_bin=ffmpeg_bin)
-                    sr_val = DETTATO_SR
-
-                def _on_dettato_chunk(
-                    _idx: int,
-                    _tot: int,
-                    c_stage: str,
-                    was_inferred: bool,
-                ) -> None:
-                    nonlocal inferred_done
-                    if not was_inferred:
-                        return
-                    inferred_done += 1
-                    if on_unit_progress and total_infer_chunks > 0:
-                        unit_pct = 12.0 + min(1.0, inferred_done / total_infer_chunks) * 62.0
-                        on_unit_progress(
-                            round(unit_pct, 1),
-                            c_stage,
-                            inferred_done,
-                            total_infer_chunks,
-                            4.0,
+                    left_notes, l_back, l_det = _transcribe_single_source(
+                        "guitar_left",
+                        guitar_left_wav,
+                        "guitar",
+                        p_start,
+                        mid_p,
+                        stage,
+                        apply_guitar_pre=True,
+                    )
+                    if options.sustain_merge_gap_ms > 0:
+                        left_notes = merge_sustain_notes(
+                            left_notes, max_gap_ms=options.sustain_merge_gap_ms
                         )
+                    for ln in left_notes:
+                        ln.pan_score = -0.8
+                    completed_stems["guitar_left_tmp"] = _serialize_notes(left_notes)
+                    backends_used.append(l_back)
+                    backend_details.append(f"guitar_left: {l_det}")
+                    checkpoint["completed_stems"] = completed_stems
+                    checkpoint["backends_used"] = backends_used
+                    checkpoint["backend_details"] = backend_details
+                    _save_checkpoint()
 
-                notes, backend, detail = dettato_runner.transcribe_array(
-                    y_arr,
-                    sr=sr_val,
-                    stem_name=stem,
-                    on_progress=on_progress,
-                    progress_range=(p_start, p_end),
-                    on_chunk_done=_on_dettato_chunk,
-                )
-                del y_arr
-            else:
-                notes, backend, detail = transcribe_pitched(
-                    audio_path=stem_paths[stem],
-                    stem_name=stem,
-                    onnx_model_path=onnx_model_path,
-                    ffmpeg_bin=ffmpeg_bin,
-                    preloaded_audio=preloaded_guitar,
-                )
-                if stem == "other" and dettato_runner is not None:
-                    detail = f"Fast other-stem pass | {detail}"
-                elif dettato_load_error:
-                    detail = f"{dettato_load_error} | {detail}"
+                if _should_pause():
+                    raise JobPausedException("Transcription paused between stereo guitars")
 
-            del preloaded_guitar
+                right_notes, r_back, r_det = _transcribe_single_source(
+                    "guitar_right",
+                    guitar_right_wav,
+                    "guitar",
+                    mid_p,
+                    p_end,
+                    stage,
+                    apply_guitar_pre=True,
+                )
+                if options.sustain_merge_gap_ms > 0:
+                    right_notes = merge_sustain_notes(
+                        right_notes, max_gap_ms=options.sustain_merge_gap_ms
+                    )
+                for rn in right_notes:
+                    rn.pan_score = 0.8
+
+                left_score = (
+                    (sum(n.pitch for n in left_notes) / len(left_notes))
+                    - 8.0 * _chord_density(left_notes)
+                    if left_notes
+                    else -999.0
+                )
+                right_score = (
+                    (sum(n.pitch for n in right_notes) / len(right_notes))
+                    - 8.0 * _chord_density(right_notes)
+                    if right_notes
+                    else -999.0
+                )
+                if right_score >= left_score:
+                    lead_raw, rhythm_raw, lead_side = right_notes, left_notes, "right"
+                else:
+                    lead_raw, rhythm_raw, lead_side = left_notes, right_notes, "left"
+
+                lead_notes, rhythm_notes, collisions = _enforce_fretboard_playability(
+                    lead_raw, rhythm_raw
+                )
+                raw_tracks["guitar_lead"] = lead_notes
+                raw_tracks["guitar_rhythm"] = rhythm_notes
+                completed_stems.pop("guitar_left_tmp", None)
+                completed_stems["guitar_lead"] = _serialize_notes(lead_notes)
+                completed_stems["guitar_rhythm"] = _serialize_notes(rhythm_notes)
+                guitar_split_stats = {
+                    "split_strategy": "stereo_audio_wiener",
+                    "lead_side": lead_side,
+                    "collision_clusters": collisions,
+                }
+                backends_used.append(r_back)
+                backend_details.append(f"guitar_right: {r_det}")
+                checkpoint["completed_stems"] = completed_stems
+                checkpoint["backends_used"] = backends_used
+                checkpoint["backend_details"] = backend_details
+                checkpoint["guitar_split_stats"] = guitar_split_stats
+                _save_checkpoint()
+                cleanup_memory()
+                continue
+
+            notes, backend, detail = _transcribe_single_source(
+                stem,
+                stem_paths[stem],
+                stem,
+                p_start,
+                p_end,
+                stage,
+                apply_guitar_pre=(stem == "guitar"),
+            )
             backends_used.append(backend)
             backend_details.append(f"{stem}: {detail}")
 
@@ -217,20 +450,37 @@ def run_midi_transcription_pipeline(
                 )
                 raw_tracks["guitar_lead"] = lead_notes
                 raw_tracks["guitar_rhythm"] = rhythm_notes
+                completed_stems["guitar_lead"] = _serialize_notes(lead_notes)
+                completed_stems["guitar_rhythm"] = _serialize_notes(rhythm_notes)
             else:
                 raw_tracks[stem] = notes
+                completed_stems[stem] = _serialize_notes(notes)
+
+            checkpoint["completed_stems"] = completed_stems
+            checkpoint["backends_used"] = backends_used
+            checkpoint["backend_details"] = backend_details
+            checkpoint["guitar_split_stats"] = guitar_split_stats
+            _save_checkpoint()
             cleanup_memory()
     finally:
         if dettato_runner is not None:
             dettato_runner.close()
 
-    if on_progress:
-        on_progress(82.0, "transcribing_drums")
-    raw_tracks["drums"] = transcribe_drums(
-        stem_paths["drums"],
-        ffmpeg_bin=ffmpeg_bin,
-    )
-    cleanup_memory()
+    if _should_pause():
+        raise JobPausedException("Transcription paused before drums")
+
+    if "drums" not in completed_stems:
+        if on_progress:
+            on_progress(82.0, "transcribing_drums")
+        drum_notes = transcribe_drums(
+            stem_paths["drums"],
+            ffmpeg_bin=ffmpeg_bin,
+        )
+        raw_tracks["drums"] = drum_notes
+        completed_stems["drums"] = _serialize_notes(drum_notes)
+        checkpoint["completed_stems"] = completed_stems
+        _save_checkpoint()
+        cleanup_memory()
 
     if on_progress:
         on_progress(90.0, "cleaning_midi")
@@ -258,6 +508,8 @@ def run_midi_transcription_pipeline(
             key_snap=effective_key_snap,
             is_drum=is_drum,
             track_name=track_name,
+            beat_times=beat_times,
+            downbeat_offset=downbeat_offset,
         )
         cleaned_tracks[track_name] = cleaned
 
@@ -291,16 +543,18 @@ def run_midi_transcription_pipeline(
     multitrack_path = midi_dir / "all_multitrack.mid"
     write_multitrack_midi(cleaned_tracks, bpm=bpm, output_path=multitrack_path)
 
-    primary_backend: MidiBackendType = (
-        "dettato_mps"
-        if "dettato_mps" in backends_used
-        else "dettato_cpu"
-        if "dettato_cpu" in backends_used
-        else "onnx_coreml"
-        if "onnx_coreml" in backends_used
-        else "onnx_cpu"
-        if "onnx_cpu" in backends_used
-        else "dsp_fallback"
+    backend_priority: tuple[MidiBackendType, ...] = (
+        "dettato_cuda",
+        "dettato_mps",
+        "dettato_cpu",
+        "onnx_cuda",
+        "onnx_dml",
+        "onnx_coreml",
+        "onnx_cpu",
+    )
+    primary_backend: MidiBackendType = next(
+        (b for b in backend_priority if b in backends_used),
+        "dsp_fallback",
     )
 
     notes_json_path = midi_dir / "notes.json"
@@ -321,6 +575,12 @@ def run_midi_transcription_pipeline(
         },
         output_path=notes_json_path,
     )
+
+    if checkpoint_path is not None and checkpoint_path.exists():
+        checkpoint_path.unlink(missing_ok=True)
+    if pause_flag_path is not None and pause_flag_path.exists():
+        pause_flag_path.unlink(missing_ok=True)
+
     cleanup_memory()
 
     return {

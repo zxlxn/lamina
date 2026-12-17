@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Music, RefreshCw } from "lucide-react";
+import { Music, Pause, Play, RefreshCw } from "lucide-react";
 import {
   cancelJob,
   createJob,
@@ -21,7 +21,10 @@ import {
   getOriginalAudioUrl,
   importCatalogTrack,
   openLibraryTrack,
+  patchTrackAnalysis,
+  pauseJob,
   prioritizeJob,
+  resumeJob,
   uploadAudioFile,
 } from "./api/client";
 import { MidiSynthEngine, type MonitorMode } from "./audio/MidiSynthEngine";
@@ -52,6 +55,7 @@ import { useI18n } from "./i18n/I18nContext";
 import {
   STEM_NAMES,
   type AudioExportFormat,
+  type AudioTrackName,
   type CatalogImportRequest,
   type EngineInfo,
   type JobRecord,
@@ -64,7 +68,7 @@ import {
   type NoteEventDto,
   type SeparationEngineId,
   type SeparationResult,
-  type StemName,
+  type TrackAnalysisPatchRequest,
   type TrackEnrichmentResponse,
   type TrackMixSetting,
   type UploadResponse,
@@ -78,9 +82,19 @@ type WorkspaceTab =
   | "lyrics"
   | "midi";
 
-function createDefaultTracks(): Record<StemName, TrackMixSetting> {
-  const out = {} as Record<StemName, TrackMixSetting>;
-  for (const stem of STEM_NAMES) {
+const SPLIT_AUDIO_TRACKS: AudioTrackName[] = [
+  "vocals",
+  "drums",
+  "bass",
+  "guitar_1",
+  "guitar_2",
+  "piano",
+  "other",
+];
+
+function createDefaultTracks(): Record<AudioTrackName, TrackMixSetting> {
+  const out = {} as Record<AudioTrackName, TrackMixSetting>;
+  for (const stem of [...STEM_NAMES, "guitar_1", "guitar_2"] as AudioTrackName[]) {
     out[stem] = { volume: 1.0, muted: false, solo: false };
   }
   return out;
@@ -181,7 +195,7 @@ export function App() {
 
   const [separation, setSeparation] = useState<SeparationResult | null>(null);
   const [tracks, setTracks] =
-    useState<Record<StemName, TrackMixSetting>>(createDefaultTracks);
+    useState<Record<AudioTrackName, TrackMixSetting>>(createDefaultTracks);
   const tracksRef = useRef(tracks);
   tracksRef.current = tracks;
   const [mixerReady, setMixerReady] = useState(false);
@@ -603,11 +617,15 @@ export function App() {
     setMixerError(null);
 
     mixerEngine
-      .upgradeToStems(result.stems, (loaded, total) => {
-        if (!cancelled) {
-          setStemsLoadProgress({ loaded, total });
-        }
-      })
+      .upgradeToStems(
+        result.stems,
+        (loaded, total) => {
+          if (!cancelled) {
+            setStemsLoadProgress({ loaded, total });
+          }
+        },
+        result.guitar_stems,
+      )
       .then((decodedDuration) => {
         if (cancelled) return;
         setDurationSeconds(decodedDuration);
@@ -668,11 +686,16 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job?.job_id, job?.status]);
 
+  const hasSplitGuitars = Boolean(
+    separation?.guitar_stems?.guitar_1 && separation?.guitar_stems?.guitar_2,
+  );
+
   // Unify left stem mixer Mute/Solo/Volume with both StemMixerEngine & MidiSynthEngine
   useEffect(() => {
     mixerEngine.updateTrackMix(tracks);
+    midiSynth.setHasSplitGuitars(hasSplitGuitars);
     midiSynth.setStemMix(tracks);
-  }, [midiSynth, mixerEngine, tracks]);
+  }, [hasSplitGuitars, midiSynth, mixerEngine, tracks]);
 
   useEffect(() => {
     midiSynth.setMonitorMode(monitorMode);
@@ -841,11 +864,15 @@ export function App() {
         setMixerError(null);
 
         mixerEngine
-          .loadStems(sep.stems, (loaded, total) => {
-            if (sessionSeqRef.current === seq) {
-              setStemsLoadProgress({ loaded, total });
-            }
-          })
+          .loadStems(
+            sep.stems,
+            (loaded, total) => {
+              if (sessionSeqRef.current === seq) {
+                setStemsLoadProgress({ loaded, total });
+              }
+            },
+            sep.guitar_stems,
+          )
           .then((decodedDuration) => {
             if (sessionSeqRef.current !== seq) return;
             setDurationSeconds(decodedDuration);
@@ -961,6 +988,74 @@ export function App() {
     }
   };
 
+  const handlePauseJob = async (jobId: string) => {
+    setBusyLibraryJobId(jobId);
+    try {
+      const updated = await pauseJob(jobId);
+      setJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
+      setMidiJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
+      await refreshLibrary(true);
+    } catch (err: unknown) {
+      setMidiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyLibraryJobId(null);
+    }
+  };
+
+  const handleResumeJob = async (jobId: string) => {
+    setBusyLibraryJobId(jobId);
+    setMidiError(null);
+    try {
+      const updated = await resumeJob(jobId);
+      setJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
+      setMidiJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
+      await refreshLibrary(true);
+    } catch (err: unknown) {
+      setMidiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyLibraryJobId(null);
+    }
+  };
+
+  const handleUpdateAnalysis = async (payload: TrackAnalysisPatchRequest) => {
+    if (!upload) return;
+    const resp = await patchTrackAnalysis(upload.sha256, payload);
+    setSeparation((prev) =>
+      prev
+        ? {
+            ...prev,
+            bpm: resp.bpm,
+            key_tonic: resp.key_tonic,
+            key_mode: resp.key_mode,
+            key_label: resp.key_label,
+          }
+        : prev,
+    );
+    if (resp.midi_requantized) {
+      setMidiResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              bpm: resp.bpm,
+              key_tonic: resp.key_tonic,
+              key_mode: resp.key_mode,
+              key_label: resp.key_label,
+            }
+          : prev,
+      );
+      if (completedMidiJobId) {
+        try {
+          const notesPayload = await fetchMidiNotes(completedMidiJobId);
+          setMidiNotesMap(notesPayload.tracks);
+        } catch {
+          // Score viewer refresh below will still pull updated bars
+        }
+      }
+      setScoreVersion((v) => v + 1);
+    }
+    await refreshLibrary(true);
+  };
+
   const handlePrioritizeLibraryJob = async (jobId: string) => {
     setBusyLibraryJobId(jobId);
     try {
@@ -1053,7 +1148,7 @@ export function App() {
   );
 
   const handleUpdateTrack = useCallback(
-    (stem: StemName, patch: Partial<TrackMixSetting>) => {
+    (stem: AudioTrackName, patch: Partial<TrackMixSetting>) => {
       setMixerError(null);
       setTracks((prev) => ({
         ...prev,
@@ -1071,6 +1166,8 @@ export function App() {
         next.vocals.muted = true;
       } else if (preset === "no_guitar") {
         next.guitar.muted = true;
+        next.guitar_1.muted = true;
+        next.guitar_2.muted = true;
       }
       setTracks(next);
     },
@@ -1079,14 +1176,20 @@ export function App() {
 
   const handleExportMix = async (format: AudioExportFormat) => {
     if (!upload || !separation) return;
-    const anySolo = STEM_NAMES.some((s) => tracks[s].solo);
-    const hasActive = STEM_NAMES.some((s) => {
+    const activeNames = hasSplitGuitars ? SPLIT_AUDIO_TRACKS : STEM_NAMES;
+    const anySolo = activeNames.some((s) => tracks[s].solo);
+    const hasActive = activeNames.some((s) => {
       const t = tracks[s];
       return !t.muted && t.volume > 0 && (!anySolo || t.solo);
     });
     if (!hasActive) {
       setMixerError(messages.mixer.noActiveStemsError);
       return;
+    }
+
+    const exportTracks = {} as Partial<Record<AudioTrackName, TrackMixSetting>>;
+    for (const s of activeNames) {
+      exportTracks[s] = tracks[s];
     }
 
     setExportingFormat(format);
@@ -1098,7 +1201,7 @@ export function App() {
         {
           engine: separation.engine,
           format,
-          tracks,
+          tracks: exportTracks as Record<AudioTrackName, TrackMixSetting>,
         },
         baseName,
       );
@@ -1274,7 +1377,43 @@ export function App() {
             {messages.workspace.midiPreparingHint}
           </p>
 
-          {activePrepJob && activePrepJob.status !== "failed" && (
+          {midiJob?.status === "paused" && (
+            <div className="job-panel midi-empty-progress midi-paused-panel">
+              <div className="midi-job-head-row">
+                <span className="section-title" style={{ fontSize: "13px" }}>
+                  {messages.midi.pausedTitle}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--primary btn--compact"
+                  disabled={busyLibraryJobId === midiJob.job_id}
+                  onClick={() => void handleResumeJob(midiJob.job_id)}
+                >
+                  <Play size={12} strokeWidth={1.5} />
+                  {messages.midi.resumeBtn}
+                </button>
+              </div>
+              <div className="progress-track">
+                <div
+                  className="progress-fill"
+                  style={{
+                    width: `${Math.min(100, Math.max(4, midiJob.progress))}%`,
+                  }}
+                />
+              </div>
+              <div className="landing-progress-foot">
+                <span>
+                  {(messages.stages as Record<string, string>)[midiJob.stage] ??
+                    midiJob.stage}
+                </span>
+                <span className="mono-num">{midiJob.progress.toFixed(0)}%</span>
+              </div>
+            </div>
+          )}
+
+          {activePrepJob &&
+            activePrepJob.status !== "failed" &&
+            activePrepJob.status !== "paused" && (
             <div className="job-panel midi-empty-progress">
               <div className="progress-track">
                 <div
@@ -1290,10 +1429,25 @@ export function App() {
                     activePrepJob.stage
                   ] ?? activePrepJob.stage}
                 </span>
-                <span className="mono-num">
-                  {activePrepEta ? `${activePrepEta} · ` : ""}
-                  {activePrepJob.progress.toFixed(0)}%
-                </span>
+                <div className="midi-empty-eta-actions">
+                  <span className="mono-num">
+                    {activePrepEta ? `${activePrepEta} · ` : ""}
+                    {activePrepJob.progress.toFixed(0)}%
+                  </span>
+                  {midiJob &&
+                    (midiJob.status === "running" ||
+                      midiJob.status === "queued") && (
+                      <button
+                        type="button"
+                        className="btn btn--compact"
+                        disabled={busyLibraryJobId === midiJob.job_id}
+                        onClick={() => void handlePauseJob(midiJob.job_id)}
+                      >
+                        <Pause size={11} strokeWidth={1.5} />
+                        {messages.midi.pauseBtn}
+                      </button>
+                    )}
+                </div>
               </div>
             </div>
           )}
@@ -1371,6 +1525,7 @@ export function App() {
           setLibraryDrawerOpen(true);
           void refreshLibrary(true);
         }}
+        onUpdateAnalysis={handleUpdateAnalysis}
         libraryCount={libraryItems.length}
         activeJobCount={activeLibraryJobCount}
         libraryOpen={libraryDrawerOpen}
@@ -1392,6 +1547,8 @@ export function App() {
         onOpenTrack={handleOpenLibraryTrack}
         onDeleteTrack={handleDeleteLibraryTrack}
         onPrioritizeJob={handlePrioritizeLibraryJob}
+        onPauseJob={handlePauseJob}
+        onResumeJob={handleResumeJob}
         onCancelJob={handleCancelLibraryJob}
       />
 
@@ -1421,6 +1578,7 @@ export function App() {
           <div className="studio-body">
             <StemSidebar
               tracks={tracks}
+              hasSplitGuitars={hasSplitGuitars}
               collapsed={sidebarCollapsed}
               onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
               mixerEngine={mixerEngine}
@@ -1543,7 +1701,10 @@ export function App() {
                       midiSubmitting={midiSubmitting}
                       midiResult={midiResult}
                       midiError={midiError}
+                      busyJobId={busyLibraryJobId}
                       onRunMidi={handleRunMidi}
+                      onPauseMidi={handlePauseJob}
+                      onResumeMidi={handleResumeJob}
                     />
                   </div>
                 )}
