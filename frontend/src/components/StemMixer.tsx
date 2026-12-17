@@ -236,9 +236,9 @@ export function StemMixer({
           drawWaveform(
             canvas,
             peaks,
-            resolvedTheme === "dark" ? "rgba(148, 163, 184, 0.32)" : spec.barHex,
+            resolvedTheme === "dark" ? "rgba(255, 255, 255, 0.22)" : spec.barHex,
             resolvedTheme === "dark" ? spec.barHex : spec.playedHex,
-            resolvedTheme === "dark" ? "#F1F5F9" : "#0F172A",
+            resolvedTheme === "dark" ? "#F5F5F7" : "#0F172A",
             playRatio,
             isDimmed,
           );

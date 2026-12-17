@@ -18,7 +18,6 @@ import {
   fetchLibrary,
   fetchMidiEngines,
   fetchMidiNotes,
-  fetchSystemHardware,
   fetchTrackEnrichment,
   getBundleExportUrl,
   getOriginalAudioUrl,
@@ -58,7 +57,10 @@ import {
   type BootstrapProgress,
 } from "./desktop/runtime";
 import { useI18n } from "./i18n/I18nContext";
-import { useSettings } from "./state/settingsStore";
+import {
+  resolveSeparationEngineFromSettings,
+  useSettings,
+} from "./state/settingsStore";
 import {
   STEM_NAMES,
   type AudioExportFormat,
@@ -190,8 +192,8 @@ export function App() {
   const [backendOffline, setBackendOffline] = useState(false);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [midiEngines, setMidiEngines] = useState<MidiEngineInfo[]>([]);
-  const [selectedEngine, setSelectedEngine] = useState<SeparationEngineId>(
-    () => settings.separationEngine,
+  const [selectedEngine, setSelectedEngine] = useState<SeparationEngineId>(() =>
+    resolveSeparationEngineFromSettings(settings.betaRoformerSeparation),
   );
 
   const [libraryItems, setLibraryItems] = useState<LibraryTrackItem[]>([]);
@@ -209,10 +211,10 @@ export function App() {
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
-    if (!upload) {
-      setSelectedEngine(settings.separationEngine);
-    }
-  }, [settings.separationEngine, upload]);
+    setSelectedEngine(
+      resolveSeparationEngineFromSettings(settings.betaRoformerSeparation),
+    );
+  }, [settings.betaRoformerSeparation]);
   const [importingTrack, setImportingTrack] =
     useState<CatalogImportRequest | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -385,21 +387,6 @@ export function App() {
       })
       .catch(() => {
         // Health check surfaces backend availability
-      });
-
-    fetchSystemHardware()
-      .then((hw) => {
-        if (!active) return;
-        if (
-          !settingsRef.current.separationEngineCustomized &&
-          hw.default_separation_engine
-        ) {
-          updateSettings({ separationEngine: hw.default_separation_engine });
-          setSelectedEngine(hw.default_separation_engine);
-        }
-      })
-      .catch(() => {
-        // Ignore if hardware endpoint unavailable during transient boot
       });
 
     void refreshLibrary();
@@ -1276,17 +1263,6 @@ export function App() {
     [midiSynth],
   );
 
-  const handleSelectSeparationQuality = useCallback(
-    (engine: SeparationEngineId) => {
-      setSelectedEngine(engine);
-      updateSettings({
-        separationEngine: engine,
-        separationEngineCustomized: true,
-      });
-    },
-    [updateSettings],
-  );
-
   const handleUpdateTrack = useCallback(
     (stem: AudioTrackName, patch: Partial<TrackMixSetting>) => {
       setMixerError(null);
@@ -1766,8 +1742,6 @@ export function App() {
       <OpenTrackModal
         open={openTrackModalOpen}
         onClose={() => setOpenTrackModalOpen(false)}
-        separationEngine={selectedEngine}
-        onChangeSeparationEngine={handleSelectSeparationQuality}
         onUploadFile={handleUploadFile}
         onImportTrack={handleImportCatalogTrack}
       />
@@ -1781,8 +1755,6 @@ export function App() {
             uploadError={uploadError}
             backendOffline={backendOffline}
             job={job}
-            separationEngine={selectedEngine}
-            onChangeSeparationEngine={handleSelectSeparationQuality}
             onUploadFile={handleUploadFile}
             onImportTrack={handleImportCatalogTrack}
             onRetrySeparation={() => {}}

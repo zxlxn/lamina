@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Cpu,
+  FlaskConical,
   HardDrive,
   Info,
   Palette,
@@ -24,7 +25,6 @@ import {
 import type {
   BundleQuality,
   CpuThreadPreset,
-  SeparationEngineId,
   SystemHardwareResponse,
 } from "../types/api";
 
@@ -35,7 +35,7 @@ interface SettingsModalProps {
   onCacheCleared?: () => void;
 }
 
-type SettingsTab = "appearance" | "engine" | "storage" | "about";
+type SettingsTab = "appearance" | "engine" | "storage" | "beta" | "about";
 
 const OPEN_SOURCE_CREDITS: Array<{ name: string; license: string }> = [
   { name: "Demucs", license: "MIT" },
@@ -181,6 +181,7 @@ export function SettingsModal({
     { id: "appearance", label: messages.settings.tabAppearance, icon: Palette },
     { id: "engine", label: messages.settings.tabEngine, icon: Cpu },
     { id: "storage", label: messages.settings.tabStorage, icon: HardDrive },
+    { id: "beta", label: messages.settings.tabBeta, icon: FlaskConical },
     { id: "about", label: messages.settings.tabAbout, icon: Info },
   ];
 
@@ -377,47 +378,6 @@ export function SettingsModal({
                   </div>
                 </div>
 
-                <div className="settings-row">
-                  <span className="settings-label">
-                    {messages.settings.separationEngineLabel}
-                  </span>
-                  <div className="settings-seg-group">
-                    {(
-                      [
-                        {
-                          id: "htdemucs_6s",
-                          label: messages.settings.separationEngineStandard,
-                        },
-                        {
-                          id: "bs_roformer_sw",
-                          label: messages.settings.separationEngineBsRoformer,
-                        },
-                      ] as Array<{ id: SeparationEngineId; label: string }>
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        className={`btn ${
-                          settings.separationEngine === opt.id
-                            ? "btn--active"
-                            : ""
-                        }`}
-                        onClick={() =>
-                          updateSettings({
-                            separationEngine: opt.id,
-                            separationEngineCustomized: true,
-                          })
-                        }
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                  <span className="settings-desc">
-                    {messages.settings.separationEngineDesc}
-                  </span>
-                </div>
-
                 <label className="settings-row--inline">
                   <div>
                     <div className="settings-label">
@@ -525,12 +485,6 @@ export function SettingsModal({
                     className="btn"
                     onClick={() => {
                       resetSettings();
-                      if (hardware?.default_separation_engine) {
-                        updateSettings({
-                          separationEngine: hardware.default_separation_engine,
-                          separationEngineCustomized: false,
-                        });
-                      }
                       void patchSystemSettings("auto_75").then(setHardware).catch(() => {});
                     }}
                   >
@@ -538,6 +492,35 @@ export function SettingsModal({
                     {messages.settings.resetDefaultsBtn}
                   </button>
                 </div>
+              </>
+            )}
+
+            {activeTab === "beta" && (
+              <>
+                <h3 className="settings-section-title">
+                  {messages.settings.tabBeta}
+                </h3>
+                <p className="settings-desc">{messages.settings.betaIntro}</p>
+
+                <label className="settings-row--inline">
+                  <div>
+                    <div className="settings-label">
+                      {messages.settings.betaRoformerLabel}
+                    </div>
+                    <div className="settings-desc">
+                      {messages.settings.betaRoformerDesc}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.betaRoformerSeparation}
+                    onChange={(e) =>
+                      updateSettings({
+                        betaRoformerSeparation: e.target.checked,
+                      })
+                    }
+                  />
+                </label>
               </>
             )}
 

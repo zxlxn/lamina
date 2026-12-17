@@ -1,4 +1,4 @@
-# Lamina Design Contract (Minimal White / Clean Dark Slate Surface + Liquid Glass + Logo Pastel Key Tints)
+# Lamina Design Contract (Minimal White / Apple Neutral Charcoal Surface + Liquid Glass + Logo Pastel Key Tints)
 1. BRAND IDENTITY:
    - App Name: Lamina
    - Brand Mark: 순수 플랫 2D 4분쉼표(Quarter Rest) 투명 PNG 로고 (`frontend/public/lamina-logo.png`, `1024x1024 RGBA`, 4배 슈퍼샘플링, 약 84% 타이트 여백 트리밍, `#2FD9C1 -> #54BEFA -> #8194F8` 파스텔 오로라 그라데이션 채우기, 3D·그림자 없음) 및 동기화된 `frontend/public/favicon.svg`.
@@ -14,13 +14,14 @@
    - 악보/타브 및 피아노롤 내부 읽기 시트는 가독성을 위해 rgba(255, 255, 255, 0.88) 시트를 사용한다.
 3. STRICT BAN (AI Slop 금지):
    - **버튼 · 하단 트랜스포트 바 · 타임라인 · 슬라이더 · 프로그레스 바에 진한 다색 그라데이션(`linear-gradient(...)`) 및 쨍한 원색(`#0D9488`, `#0284C7`, `#4F46E5`) 전면 금지**.
-   - 네온 발광(glow) 금지, 과도한 네온/사이버펑크 다크 배경 금지, 이모지 아이콘 금지, 과장된 바운스 애니메이션 금지, SVG 왜곡 필터(브라우저 깨짐 원인) 금지, TSX 인라인 backdropFilter 남발 금지(global.css 토큰 클래스만 사용).
-   - **Clean Dark Slate 테마 계약** (`data-theme="dark"` / 시스템 다크모드):
-     * 배경 캔버스: `#0B1120` + 5~6% 저채도 오로라 메쉬(`#5EEAD4` / `#7DD3FC` / `#A5B4FC`)
-     * 기본 서피스: `#111827` / 헤어라인 보더: `#1E293B` (`rgba(148, 163, 184, 0.18)`)
-     * 다크 리퀴드 글래스: `background: rgba(15, 23, 42, 0.74)`, `border: 1px solid rgba(148, 163, 184, 0.16)`, 읽기 시트 `rgba(15, 23, 42, 0.86)`
-     * 텍스트: Primary `#F1F5F9` / 워드마크 `#F8FAFC` / Secondary `#94A3B8` / Muted `#64748B`
-     * 다크모드 주요 CTA 버튼: `#F1F5F9` 배경 + `#0F172A` 텍스트 (단색)
+   - 네온 발광(glow) 금지, 푸른 슬레이트/네온/사이버펑크 다크 배경 금지, 이모지 아이콘 금지, 과장된 바운스 애니메이션 금지, SVG 왜곡 필터(브라우저 깨짐 원인) 금지, TSX 인라인 backdropFilter 남발 금지(global.css 토큰 클래스만 사용).
+   - **Apple Neutral Charcoal 다크모드 계약** (`data-theme="dark"` / 시스템 다크모드):
+     * 배경 캔버스: `#111113` 순수 무채색(다크모드 오로라 메쉬 완전 비활성화 `opacity: 0` / `background-image: none`)
+     * 기본 서피스: `#1C1C1E` / 서브 서피스: `#242426`, `#2C2C2E` / 헤어라인 보더: `rgba(255, 255, 255, 0.08)`
+     * 다크 리퀴드 글래스: `background: rgba(28, 28, 30, 0.84)`, `border: 1px solid rgba(255, 255, 255, 0.08)`, 읽기 시트 `rgba(28, 28, 30, 0.90)`
+     * 캔버스·악보 다크 서피스: `#161618` / `#262629` / `#3A3A3C` 무채색
+     * 텍스트: Primary `#F5F5F7` / 워드마크 `#F5F5F7` / Secondary `#A1A1A6` / Muted `#6E6E73`
+     * 다크모드 주요 활성 CTA 버튼: `#F5F5F7` 배경 + `#111113` 텍스트 (네온·푸른 글로우 금지)
 4. COLOR PALETTE & RESTRAINED ACCENTS:
    - 기본 캔버스: #F8FAFC + 5~6% 은은한 메쉬(#5EEAD4 / #7DD3FC / #A5B4FC) / 헤어라인 보더: #E2E8F0
    - 본문 텍스트 위계: Primary `#0F172A` / 워드마크 `#1E293B` / Secondary `#475569` / Muted·플레이스홀더 `#94A3B8` (Primary·Secondary 본문은 WCAG AA 4.5:1 이상 대비 준수)

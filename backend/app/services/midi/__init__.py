@@ -160,12 +160,16 @@ def run_midi_transcription_pipeline(
     forced_stems: set[str] = set(options.force_transcribe_stems or [])
     skipped_from_presence: set[str] = set()
     detected_guitar_count: int | None = None
+    guitar_mix_archetype = "unified"
     if isinstance(instrument_presence, dict):
         raw_skipped = instrument_presence.get("skipped_midi_stems") or []
         skipped_from_presence = {str(s) for s in raw_skipped}
         raw_gc = instrument_presence.get("guitar_count")
         if raw_gc in (0, 1, 2):
             detected_guitar_count = int(raw_gc)
+        raw_arch = instrument_presence.get("guitar_mix_archetype")
+        if raw_arch in ("unified", "panned_twin", "wide_rhythm_center_lead"):
+            guitar_mix_archetype = str(raw_arch)
     effective_skip_stems = skipped_from_presence - forced_stems
     detected_guitar_tone: GuitarTone | None = None
 
@@ -212,12 +216,10 @@ def run_midi_transcription_pipeline(
 
     guitar_left_wav = stem_paths["guitar"].parent / "guitar_left.wav"
     guitar_right_wav = stem_paths["guitar"].parent / "guitar_right.wav"
-    should_split_guitar = (
-        options.multi_guitar_split
-        and (detected_guitar_count is None or detected_guitar_count >= 2 or "guitar" in forced_stems)
-    )
+    should_split_guitar = bool(options.multi_guitar_split)
     has_stereo_guitar_split = (
         should_split_guitar
+        and (detected_guitar_count is None or detected_guitar_count >= 2 or "guitar" in forced_stems)
         and guitar_left_wav.exists()
         and guitar_right_wav.exists()
     )
@@ -408,7 +410,10 @@ def run_midi_transcription_pipeline(
 
             # Skip stem if already completed in checkpoint
             if stem == "guitar" and should_split_guitar:
-                if "guitar_lead" in completed_stems and "guitar_rhythm" in completed_stems:
+                if (
+                    ("guitar_lead" in completed_stems and "guitar_rhythm" in completed_stems)
+                    or "guitar" in completed_stems
+                ):
                     continue
             elif stem in completed_stems:
                 continue
@@ -471,27 +476,29 @@ def run_midi_transcription_pipeline(
                         right_notes, tone=detected_guitar_tone
                     )
 
-                if guitar_lead_side == "left":
+                if guitar_mix_archetype == "wide_rhythm_center_lead":
                     lead_raw, rhythm_raw, lead_side = left_notes, right_notes, "left"
-                elif guitar_lead_side == "right":
+                elif left_notes and right_notes:
+                    left_score = (sum(n.pitch for n in left_notes) / len(left_notes)) - (
+                        12.0 * _chord_density(left_notes)
+                    )
+                    right_score = (sum(n.pitch for n in right_notes) / len(right_notes)) - (
+                        12.0 * _chord_density(right_notes)
+                    )
+                    if abs(right_score - left_score) < 1.5 and guitar_lead_side in ("left", "right"):
+                        lead_side = "right" if guitar_lead_side == "right" else "left"
+                    elif right_score >= left_score:
+                        lead_side = "right"
+                    else:
+                        lead_side = "left"
+                    if lead_side == "right":
+                        lead_raw, rhythm_raw = right_notes, left_notes
+                    else:
+                        lead_raw, rhythm_raw = left_notes, right_notes
+                elif guitar_lead_side == "right" or (right_notes and not left_notes):
                     lead_raw, rhythm_raw, lead_side = right_notes, left_notes, "right"
                 else:
-                    left_score = (
-                        (sum(n.pitch for n in left_notes) / len(left_notes))
-                        - 8.0 * _chord_density(left_notes)
-                        if left_notes
-                        else -999.0
-                    )
-                    right_score = (
-                        (sum(n.pitch for n in right_notes) / len(right_notes))
-                        - 8.0 * _chord_density(right_notes)
-                        if right_notes
-                        else -999.0
-                    )
-                    if right_score >= left_score:
-                        lead_raw, rhythm_raw, lead_side = right_notes, left_notes, "right"
-                    else:
-                        lead_raw, rhythm_raw, lead_side = left_notes, right_notes, "left"
+                    lead_raw, rhythm_raw, lead_side = left_notes, right_notes, "left"
 
                 lead_raw, rhythm_raw = _dedup_cross_guitar_leakage(lead_raw, rhythm_raw)
                 lead_notes, rhythm_notes, collisions = rebalance_guitar_roles(
@@ -502,10 +509,17 @@ def run_midi_transcription_pipeline(
                 completed_stems.pop("guitar_left_tmp", None)
                 completed_stems["guitar_lead"] = _serialize_notes(lead_notes)
                 completed_stems["guitar_rhythm"] = _serialize_notes(rhythm_notes)
+                strategy_label = (
+                    "wide_rhythm_center_lead"
+                    if guitar_mix_archetype == "wide_rhythm_center_lead"
+                    else "panned_twin"
+                )
                 guitar_split_stats = {
-                    "split_strategy": "stereo_3zone_azimuth",
+                    "split_strategy": strategy_label,
+                    "archetype": guitar_mix_archetype,
                     "lead_side": lead_side,
                     "collision_clusters": collisions,
+                    "effective_guitar_count": 2,
                     "guitar_tone": detected_guitar_tone or "clean_acoustic",
                 }
                 backends_used.append(r_back)
@@ -542,20 +556,49 @@ def run_midi_transcription_pipeline(
             if stem == "guitar" and should_split_guitar:
                 if on_progress:
                     on_progress(45.0, "splitting_multi_guitar")
-                lead_notes, rhythm_notes, guitar_split_stats = split_guitar_notes(
+                lead_notes, rhythm_notes, split_meta = split_guitar_notes(
                     notes,
                     audio_path=stem_paths["guitar"],
                     ffmpeg_bin=ffmpeg_bin,
+                    bpm=bpm,
                 )
-                guitar_split_stats["guitar_tone"] = detected_guitar_tone or "clean_acoustic"
-                raw_tracks["guitar_lead"] = lead_notes
-                raw_tracks["guitar_rhythm"] = rhythm_notes
-                completed_stems["guitar_lead"] = _serialize_notes(lead_notes)
-                completed_stems["guitar_rhythm"] = _serialize_notes(rhythm_notes)
+                coexist_ratio = float(split_meta.get("coexistence_ratio") or 0.0)
+                is_dual_bar = (
+                    (
+                        (coexist_ratio >= 0.10 and bool(lead_notes) and bool(rhythm_notes))
+                        or detected_guitar_count is None
+                        or detected_guitar_count == 2
+                        or "guitar" in forced_stems
+                    )
+                )
+                if is_dual_bar:
+                    guitar_split_stats = {
+                        **split_meta,
+                        "split_strategy": "unified_bar_split",
+                        "archetype": guitar_mix_archetype,
+                        "effective_guitar_count": 2,
+                        "guitar_tone": detected_guitar_tone or "clean_acoustic",
+                    }
+                    raw_tracks["guitar_lead"] = lead_notes
+                    raw_tracks["guitar_rhythm"] = rhythm_notes
+                    completed_stems["guitar_lead"] = _serialize_notes(lead_notes)
+                    completed_stems["guitar_rhythm"] = _serialize_notes(rhythm_notes)
+                else:
+                    guitar_split_stats = {
+                        **split_meta,
+                        "split_strategy": "single_guitar",
+                        "archetype": guitar_mix_archetype,
+                        "effective_guitar_count": 1,
+                        "guitar_tone": detected_guitar_tone or "clean_acoustic",
+                    }
+                    raw_tracks["guitar"] = notes
+                    completed_stems["guitar"] = _serialize_notes(notes)
             else:
                 if stem == "guitar":
                     guitar_split_stats = {
                         "split_strategy": "single_guitar",
+                        "archetype": guitar_mix_archetype,
+                        "effective_guitar_count": 1,
                         "guitar_tone": detected_guitar_tone or "clean_acoustic",
                     }
                 raw_tracks[stem] = notes

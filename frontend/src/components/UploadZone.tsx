@@ -5,7 +5,6 @@ import type { Messages } from "../i18n/types";
 import type {
   CatalogImportRequest,
   JobRecord,
-  SeparationEngineId,
   UploadResponse,
 } from "../types/api";
 import { CatalogBrowser } from "./CatalogBrowser";
@@ -17,8 +16,6 @@ interface UploadZoneProps {
   uploadError: string | null;
   backendOffline: boolean;
   job: JobRecord | null;
-  separationEngine: SeparationEngineId;
-  onChangeSeparationEngine: (engine: SeparationEngineId) => void;
   onUploadFile: (file: File) => void;
   onImportTrack: (req: CatalogImportRequest) => void;
   onRetrySeparation: () => void;
@@ -48,8 +45,6 @@ export function UploadZone({
   uploadError,
   backendOffline,
   job,
-  separationEngine,
-  onChangeSeparationEngine,
   onUploadFile,
   onImportTrack,
   onRetrySeparation,
@@ -197,32 +192,6 @@ export function UploadZone({
               />
             </div>
           )}
-
-          <div className="separation-quality-bar">
-            <span className="separation-quality-label">
-              {messages.upload.qualityLabel}
-            </span>
-            <div className="quality-seg-group" role="group" aria-label={messages.upload.qualityLabel}>
-              {(
-                [
-                  { id: "htdemucs_6s", label: messages.upload.engineHtdemucs },
-                  { id: "bs_roformer_sw", label: messages.upload.engineBsRoformer },
-                ] as Array<{ id: SeparationEngineId; label: string }>
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={separationEngine === opt.id}
-                  className={`quality-seg-btn ${
-                    separationEngine === opt.id ? "quality-seg-btn--active" : ""
-                  }`}
-                  onClick={() => onChangeSeparationEngine(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
         </>
       ) : (
         <div className="landing-progress-card">

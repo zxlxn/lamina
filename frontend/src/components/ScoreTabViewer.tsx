@@ -70,15 +70,85 @@ export function ScoreTabViewer({
   const [autoScroll, setAutoScroll] = useState(true);
   const [activeBarDisplay, setActiveBarDisplay] = useState(1);
   const [guitarTuning, setGuitarTuning] = useState<GuitarTuningOption>("auto");
+  const [guitarViewMode, setGuitarViewMode] = useState<"single" | "split">(() =>
+    availableTracks.some((t) => t === "guitar_lead" || t === "guitar_rhythm")
+      ? "split"
+      : "single",
+  );
+  const [selectedSplitSubtrack, setSelectedSplitSubtrack] = useState<
+    "guitar_lead" | "guitar_rhythm"
+  >("guitar_lead");
 
-  const isGuitarTrack =
+  const hasAnyGuitarTrack = availableTracks.some(
+    (t) => t === "guitar" || t === "guitar_lead" || t === "guitar_rhythm",
+  );
+
+  useEffect(() => {
+    setGuitarTuning("auto");
+    setGuitarViewMode(
+      availableTracks.some((t) => t === "guitar_lead" || t === "guitar_rhythm")
+        ? "split"
+        : "single",
+    );
+    setSelectedSplitSubtrack("guitar_lead");
+  }, [jobId, availableTracks]);
+
+  const displayedTracks: MidiTrackName[] = [];
+  let insertedGuitarGroup = false;
+  for (const tr of availableTracks) {
+    if (tr === "guitar" || tr === "guitar_lead" || tr === "guitar_rhythm") {
+      if (!insertedGuitarGroup) {
+        insertedGuitarGroup = true;
+        if (guitarViewMode === "single") {
+          displayedTracks.push("guitar");
+        } else {
+          displayedTracks.push("guitar_lead", "guitar_rhythm");
+        }
+      }
+    } else {
+      displayedTracks.push(tr);
+    }
+  }
+
+  const activeIsGuitar =
     activeTrack === "guitar" ||
     activeTrack === "guitar_lead" ||
     activeTrack === "guitar_rhythm";
 
-  useEffect(() => {
-    setGuitarTuning("auto");
-  }, [jobId]);
+  const effectiveTrack: MidiTrackName = activeIsGuitar
+    ? guitarViewMode === "single"
+      ? "guitar"
+      : activeTrack === "guitar_rhythm" ||
+          (activeTrack === "guitar" && selectedSplitSubtrack === "guitar_rhythm")
+        ? "guitar_rhythm"
+        : "guitar_lead"
+    : activeTrack;
+
+  const isGuitarTrack =
+    effectiveTrack === "guitar" ||
+    effectiveTrack === "guitar_lead" ||
+    effectiveTrack === "guitar_rhythm";
+
+  const handleSelectDisplayTrack = (tr: MidiTrackName) => {
+    if (tr === "guitar") {
+      if (availableTracks.includes("guitar")) {
+        onSelectTrack("guitar");
+      } else if (availableTracks.includes("guitar_lead")) {
+        onSelectTrack("guitar_lead");
+      }
+      return;
+    }
+    if (tr === "guitar_lead" || tr === "guitar_rhythm") {
+      setSelectedSplitSubtrack(tr);
+      if (availableTracks.includes(tr)) {
+        onSelectTrack(tr);
+      } else if (availableTracks.includes("guitar")) {
+        onSelectTrack("guitar");
+      }
+      return;
+    }
+    onSelectTrack(tr);
+  };
 
   const barsRef = useRef<AlphaTexResponse["bars"]>([]);
   const onSeekRef = useRef(onSeek);
@@ -103,7 +173,7 @@ export function ScoreTabViewer({
     setFetchError(null);
     setRenderError(null);
 
-    fetchAlphaTex(jobId, activeTrack, isGuitarTrack ? guitarTuning : undefined)
+    fetchAlphaTex(jobId, effectiveTrack, isGuitarTrack ? guitarTuning : undefined)
       .then((res) => {
         if (!cancelled) {
           setAlphaData(res);
@@ -123,7 +193,7 @@ export function ScoreTabViewer({
     return () => {
       cancelled = true;
     };
-  }, [jobId, activeTrack, scoreVersion, availableTracks.length, guitarTuning, isGuitarTrack]);
+  }, [jobId, effectiveTrack, scoreVersion, availableTracks.length, guitarTuning, isGuitarTrack]);
 
   // Initialize alphaTab API once per container mount
   useEffect(() => {
@@ -145,12 +215,12 @@ export function ScoreTabViewer({
         staveProfile: alphaTab.StaveProfile.ScoreTab,
         resources: isDark
           ? {
-              staffLineColor: "#334155",
-              barSeparatorColor: "#475569",
-              mainGlyphColor: "#F1F5F9",
-              secondaryGlyphColor: "#94A3B8",
-              scoreInfoColor: "#F1F5F9",
-              barNumberColor: "#94A3B8",
+              staffLineColor: "#262629",
+              barSeparatorColor: "#3A3A3C",
+              mainGlyphColor: "#F5F5F7",
+              secondaryGlyphColor: "#A1A1A6",
+              scoreInfoColor: "#F5F5F7",
+              barNumberColor: "#A1A1A6",
             }
           : {
               staffLineColor: "#CBD5E1",
@@ -214,12 +284,12 @@ export function ScoreTabViewer({
     const isDark = resolvedTheme === "dark";
     const resColors = isDark
       ? {
-          staffLine: "#334155",
-          barSep: "#475569",
-          mainGlyph: "#F1F5F9",
-          secGlyph: "#94A3B8",
-          scoreInfo: "#F1F5F9",
-          barNum: "#94A3B8",
+          staffLine: "#262629",
+          barSep: "#3A3A3C",
+          mainGlyph: "#F5F5F7",
+          secGlyph: "#A1A1A6",
+          scoreInfo: "#F5F5F7",
+          barNum: "#A1A1A6",
         }
       : {
           staffLine: "#CBD5E1",
@@ -484,19 +554,50 @@ export function ScoreTabViewer({
         </div>
       </div>
 
-      <div className="track-tabs track-tabs--compact" role="tablist" aria-label={messages.score.sectionTitle}>
-        {availableTracks.map((tr) => (
-          <button
-            key={tr}
-            type="button"
-            role="tab"
-            aria-selected={activeTrack === tr}
-            className={`track-tab ${activeTrack === tr ? "track-tab--active" : ""}`}
-            onClick={() => onSelectTrack(tr)}
+      <div className="score-tabs-row">
+        <div className="track-tabs track-tabs--compact" role="tablist" aria-label={messages.score.sectionTitle}>
+          {displayedTracks.map((tr) => (
+            <button
+              key={tr}
+              type="button"
+              role="tab"
+              aria-selected={effectiveTrack === tr}
+              className={`track-tab ${effectiveTrack === tr ? "track-tab--active" : ""}`}
+              onClick={() => handleSelectDisplayTrack(tr)}
+            >
+              {messages.stems[tr]}
+            </button>
+          ))}
+        </div>
+
+        {hasAnyGuitarTrack && (
+          <div
+            className="guitar-mode-toggle"
+            role="group"
+            aria-label={messages.score.guitarModeLabel}
           >
-            {messages.stems[tr]}
-          </button>
-        ))}
+            <button
+              type="button"
+              aria-pressed={guitarViewMode === "single"}
+              className={`guitar-mode-btn ${
+                guitarViewMode === "single" ? "guitar-mode-btn--active" : ""
+              }`}
+              onClick={() => setGuitarViewMode("single")}
+            >
+              {messages.score.guitarModeSingle}
+            </button>
+            <button
+              type="button"
+              aria-pressed={guitarViewMode === "split"}
+              className={`guitar-mode-btn ${
+                guitarViewMode === "split" ? "guitar-mode-btn--active" : ""
+              }`}
+              onClick={() => setGuitarViewMode("split")}
+            >
+              {messages.score.guitarModeSplit}
+            </button>
+          </div>
+        )}
       </div>
 
       {loading && (

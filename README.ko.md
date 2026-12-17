@@ -68,11 +68,11 @@
   <tr>
     <td width="50%" valign="top">
       <strong>1. 고품질 6스템 음원 분리 &amp; 지연 없는 믹서</strong><br />
-      기기별 자동 최적화 기본값(Apple MPS / NVIDIA CUDA에서는 고품질 <code>BS-RoFormer-SW</code>, CPU 환경에서는 표준 <code>HTDemucs 6s</code>)으로 <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, <code>Other</code>를 분리하고 2단계 BPM·비트 그리드·Key 분석(헤더 팝오버 수동 보정 지원)을 수행합니다. 업로드 직후 원곡을 먼저 재생하다가 6채널 믹서(Mute/Solo, 320kbps MP3/WAV MR 저장)로 매끄럽게 전환됩니다.
+      안정적인 기본 엔진 <code>HTDemucs 6s</code>(설정 &rarr; 베타에서 실험적 <code>BS-RoFormer-SW</code> 전환 지원)로 <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, <code>Other</code>를 분리하고 보수적 보컬·피아노 활성 판별과 2단계 BPM·비트 그리드·Key 분석(헤더 팝오버 수동 보정)을 수행합니다. 업로드 직후 원곡을 먼저 재생하다가 6채널 믹서(Mute/Solo, 320kbps MP3/WAV MR 저장)로 매끄럽게 전환됩니다.
     </td>
     <td width="50%" valign="top">
-      <strong>2. Dettato × Basic Pitch 기타 앙상블 &amp; 퍼스트/세컨드 역할 분리</strong><br />
-      <code>kobimusic/dettato</code> 30초 청크 추론과 내장 <code>Basic Pitch</code>(<code>nmp.onnx</code>) 교차 검증을 결합해 디스토션 유령 배음(<code>+12/+19/+24</code>)을 억제하고 파워코드를 보존합니다. 스테레오 L/R 크로마·온셋 일치율 검사로 더블트래킹 단일 기타 오판을 차단하며, 2대 기타 곡에서는 코드·리듬을 <code>세컨드 기타</code>로, 단음 솔로를 <code>퍼스트 기타</code>로 배정합니다.
+      <strong>2. 3계층 퍼스트/세컨드 기타 분리 &amp; Dettato × Basic Pitch 앙상블</strong><br />
+      60-bin Full-Pitch CQT(<code>C2–B6</code>) 및 Mid/Side 분석으로 <code>unified</code> / <code>panned_twin</code> / <code>wide_rhythm_center_lead</code>를 판별하고, 45 ms 원자적 코드 블록은 <code>세컨드 기타</code>에, 솔로 선율은 <code>퍼스트 기타</code>에 배정하며 재분석 없이 <code>단일 기타 | 퍼스트·세컨드</code> 1클릭 전환을 지원합니다. <code>kobimusic/dettato</code>와 <code>Basic Pitch</code>(<code>nmp.onnx</code>) 교차 검증으로 디스토션 유령 배음을 억제합니다.
     </td>
   </tr>
   <tr>
@@ -91,8 +91,8 @@
       보관함 드로어에서 완료된 곡을 0.5초 만에 다시 열고, 분리된 스템·편집된 MIDI·보정 BPM/Key·가사·커버가 담긴 <code>.lamina</code> 공유 파일(Opus 192k / MP3 320k)을 내보내 재분석 없이 바로 열 수 있습니다. <code>MAX_CONCURRENT_JOBS = 1</code> 큐에서 ETA 카운트다운과 우선 실행을 제공합니다.
     </td>
     <td width="50%" valign="top">
-      <strong>6. 네이티브 데스크톱 앱 &amp; 라이트·다크 테마</strong><br />
-      Tauri v2 셸이 모든 쓰기 경로를 OS <code>app_data_dir</code>로 격리하고 동적 로컬 포트에 FastAPI를 실행하며 종료 시 프로세스 트리를 깔끔하게 정리합니다. <strong>KO / JA / EN</strong> 다국어 UI, 라이트·다크·시스템 테마, 하드웨어·저장소 설정, 선택적 업데이트 알림을 제공합니다.
+      <strong>6. 네이티브 데스크톱 앱 &amp; 라이트 · 무채색 다크모드</strong><br />
+      Tauri v2 셸이 모든 쓰기 경로를 OS <code>app_data_dir</code>로 격리하고 동적 로컬 포트에 FastAPI를 실행하며 종료 시 프로세스 트리를 깔끔하게 정리합니다. <strong>KO / JA / EN</strong> 다국어 UI, 라이트 · 순수 무채색(Apple Neutral Charcoal) 다크 · 시스템 테마, 베타 설정 및 선택적 업데이트 알림을 제공합니다.
     </td>
   </tr>
 </table>
@@ -148,7 +148,7 @@
 | **오디오 분리 · 분석** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), `audio-separator` (`BS-RoFormer-SW`), librosa, scipy, soundfile, `static-ffmpeg` |
 | **MIDI · 타브 엔진** | `dettato`, `onnxruntime` (CUDA / DirectML / CPU), `pretty_midi`, Viterbi DP 운지 최적화 + AlphaTex 빌더 |
 | **검색 · 가사 연동** | Apple iTunes Search/Lookup API, `ytmusicapi`, `yt-dlp`, `lrclib.net` |
-| **프론트엔드 스튜디오** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas, 라이트/다크 슬레이트 테마 |
+| **프론트엔드 스튜디오** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas, 라이트 · 무채색 다크 테마 |
 
 ---
 

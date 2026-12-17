@@ -8,7 +8,8 @@ from typing import Literal
 import numpy as np
 from scipy.signal import istft, stft
 
-from app.services.instrument_detector import compute_lr_guitar_similarity
+from app.schemas import GuitarMixArchetype
+from app.services.instrument_detector import classify_guitar_mix_archetype
 from app.services.separation.base import decode_audio_stereo_f32, write_stem_wav_atomic
 
 
@@ -23,17 +24,21 @@ class GuitarStereoSplitResult:
     center_solo_ratio: float = 0.0
     lr_chroma_corr: float = 0.0
     lr_onset_agreement: float = 0.0
+    archetype: GuitarMixArchetype = "unified"
+    lr_fullpitch_corr: float = 0.0
+    lr_centroid_diff_hz: float = 0.0
+    mid_lead_excess: float = 0.0
 
 
 def split_stereo_guitar_audio(
     guitar_wav: Path,
     output_dir: Path,
     ffmpeg_bin: str = "ffmpeg",
-    side_mid_thresh: float = 0.18,
-    pan_std_thresh: float = 0.18,
+    side_mid_thresh: float = 0.14,
+    pan_std_thresh: float = 0.14,
     guitar_count: int | None = None,
 ) -> GuitarStereoSplitResult:
-    """Split stereo guitar.wav into dual tracks using 3-Zone (Left/Center/Right) azimuth + solo routing."""
+    """Layer-1 stereo guitar audio split for panned_twin (3-Zone L/C/R) and wide_rhythm_center_lead (M/S)."""
     left_out = output_dir / "guitar_left.wav"
     right_out = output_dir / "guitar_right.wav"
 
@@ -60,27 +65,22 @@ def split_stereo_guitar_audio(
 
         left = stereo[0]
         right = stereo[1]
-        mid = 0.5 * (left + right)
-        side = 0.5 * (left - right)
+        mix_info = classify_guitar_mix_archetype(left, right, 44100)
 
-        mid_rms = float(np.sqrt(np.mean(np.square(mid, dtype=np.float32))))
-        side_rms = float(np.sqrt(np.mean(np.square(side, dtype=np.float32))))
-        side_mid_ratio = side_rms / (mid_rms + 1e-8)
-
-        max_sim_samples = int(45.0 * 44100)
-        lr_chroma_corr, lr_onset_agreement = compute_lr_guitar_similarity(
-            left[:max_sim_samples], right[:max_sim_samples], 44100
-        )
-        if lr_chroma_corr >= 0.72 or lr_onset_agreement >= 0.70:
+        if mix_info.archetype == "unified":
             _clear_stale()
             return GuitarStereoSplitResult(
-                False,
-                round(side_mid_ratio, 4),
-                0.0,
-                None,
-                None,
-                lr_chroma_corr=round(lr_chroma_corr, 4),
-                lr_onset_agreement=round(lr_onset_agreement, 4),
+                is_stereo_split=False,
+                side_mid_ratio=mix_info.side_mid_ratio,
+                pan_std=mix_info.pan_std,
+                guitar_left_path=None,
+                guitar_right_path=None,
+                archetype="unified",
+                lr_chroma_corr=mix_info.lr_fullpitch_corr,
+                lr_fullpitch_corr=mix_info.lr_fullpitch_corr,
+                lr_centroid_diff_hz=mix_info.lr_centroid_diff_hz,
+                mid_lead_excess=mix_info.mid_lead_excess,
+                lr_onset_agreement=mix_info.lr_onset_agreement,
             )
 
         nperseg = 2048
@@ -88,34 +88,62 @@ def split_stereo_guitar_audio(
         freqs, _t, z_l = stft(left, fs=44100, nperseg=nperseg, noverlap=noverlap)
         _f2, _t2, z_r = stft(right, fs=44100, nperseg=nperseg, noverlap=noverlap)
 
-        mag_l2 = np.abs(z_l) ** 2
-        mag_r2 = np.abs(z_r) ** 2
+        eps = 1e-12
+        n_samples = stereo.shape[1]
 
-        tf_tot = mag_l2 + mag_r2
-        active_tf = tf_tot > (float(np.max(tf_tot)) * 1e-4 + 1e-12)
-        if not np.any(active_tf):
-            _clear_stale()
+        if mix_info.archetype == "wide_rhythm_center_lead":
+            # Extract Center-Lead (>=300Hz where |Z_mid|^2 exceeds |Z_side|^2) vs Side-Rhythm
+            z_mid = 0.5 * (z_l + z_r)
+            z_side = 0.5 * (z_l - z_r)
+            mid_p = np.abs(z_mid) ** 2
+            side_p = np.abs(z_side) ** 2
+
+            high_weight = np.clip((freqs - 250.0) / 150.0, 0.0, 1.0)[:, None].astype(
+                np.float32
+            )
+            excess_mask = np.clip((mid_p - side_p) / (mid_p + eps), 0.0, 1.0)
+            lead_mid_mask = excess_mask * high_weight
+
+            z_lead = z_mid * lead_mid_mask
+            z_rhy_mid = z_mid * (1.0 - lead_mid_mask)
+            z_rhy_l = z_rhy_mid + z_side
+            z_rhy_r = z_rhy_mid - z_side
+
+            _, lead_wave = istft(z_lead, fs=44100, nperseg=nperseg, noverlap=noverlap)
+            _, rhy_l = istft(z_rhy_l, fs=44100, nperseg=nperseg, noverlap=noverlap)
+            _, rhy_r = istft(z_rhy_r, fs=44100, nperseg=nperseg, noverlap=noverlap)
+
+            lead_seg = lead_wave[:n_samples]
+            left_stereo = np.stack([lead_seg, lead_seg], axis=0).astype(np.float32)
+            right_stereo = np.stack(
+                [rhy_l[:n_samples], rhy_r[:n_samples]], axis=0
+            ).astype(np.float32)
+
+            write_stem_wav_atomic(left_out, left_stereo, samplerate=44100)
+            write_stem_wav_atomic(right_out, right_stereo, samplerate=44100)
+
             return GuitarStereoSplitResult(
-                False, round(side_mid_ratio, 4), 0.0, None, None
+                is_stereo_split=True,
+                side_mid_ratio=mix_info.side_mid_ratio,
+                pan_std=mix_info.pan_std,
+                guitar_left_path=left_out,
+                guitar_right_path=right_out,
+                lead_side="left",
+                center_solo_ratio=mix_info.mid_lead_excess,
+                lr_chroma_corr=mix_info.lr_fullpitch_corr,
+                lr_onset_agreement=mix_info.lr_onset_agreement,
+                archetype="wide_rhythm_center_lead",
+                lr_fullpitch_corr=mix_info.lr_fullpitch_corr,
+                lr_centroid_diff_hz=mix_info.lr_centroid_diff_hz,
+                mid_lead_excess=mix_info.mid_lead_excess,
             )
 
-        tf_pan = (mag_r2[active_tf] - mag_l2[active_tf]) / (
-            tf_tot[active_tf] + 1e-12
-        )
-        weights = tf_tot[active_tf]
-        weights = weights / (float(np.sum(weights)) + 1e-12)
-        pan_mean = float(np.sum(tf_pan * weights))
-        pan_var = float(np.sum(weights * ((tf_pan - pan_mean) ** 2)))
-        pan_std = float(np.sqrt(max(0.0, pan_var)))
-
-        left_share = float(np.sum(weights[tf_pan <= -0.15]))
-        right_share = float(np.sum(weights[tf_pan >= 0.15]))
-        has_dual_sides = left_share >= 0.12 and right_share >= 0.12
-
-        eps = 1e-12
+        # Type B: panned_twin -> 3-Zone Azimuth decomposition (Left / Center-Solo / Right)
+        mag_l2 = np.abs(z_l) ** 2
+        mag_r2 = np.abs(z_r) ** 2
+        tf_tot = mag_l2 + mag_r2
         denom = tf_tot + eps
 
-        # 3-Zone Azimuth decomposition: Coherent Center + Left Side + Right Side
         center_pow = np.clip(2.0 * np.real(z_l * np.conj(z_r)), 0.0, denom)
         mask_c = np.clip(center_pow / denom, 0.0, 1.0)
         side_rem = 1.0 - mask_c
@@ -123,7 +151,6 @@ def split_stereo_guitar_audio(
         mask_l_side = side_rem * (mag_l2 / denom)
         mask_r_side = side_rem * (mag_r2 / denom)
 
-        # Detect Center-Solo frames: high center dominance + high-register tonal melody
         frame_tot = np.sum(tf_tot, axis=0)
         active_frames = frame_tot > (float(np.max(frame_tot)) * 1e-3 + eps)
         full_band = (freqs >= 75.0) & (freqs <= 5500.0)
@@ -131,12 +158,10 @@ def split_stereo_guitar_audio(
 
         c_frame_sum = np.sum(center_pow, axis=0) + eps
         center_dom = c_frame_sum / (frame_tot + eps)
-
         c_full = np.sum(center_pow[full_band, :], axis=0) + eps
         c_solo = np.sum(center_pow[solo_band, :], axis=0)
         high_reg_ratio = c_solo / c_full
 
-        # Peak concentration on center guitar band distinguishes single-note solo from strumming chords
         c_band_pow = center_pow[full_band, :]
         top_k = min(6, c_band_pow.shape[0])
         if top_k > 0:
@@ -151,8 +176,6 @@ def split_stereo_guitar_audio(
             & (high_reg_ratio >= 0.50)
             & (tonality >= 0.22)
         )
-
-        # Temporal 5-frame smoothing (>= 2 of 5 neighbors) so solo phrases stay stable
         if raw_solo.size >= 5:
             kernel = np.ones(5, dtype=np.int32)
             counts = np.convolve(raw_solo.astype(np.int32), kernel, mode="same")
@@ -164,27 +187,30 @@ def split_stereo_guitar_audio(
             float(np.mean(solo_frames[active_frames])) if np.any(active_frames) else 0.0
         )
 
-        dual_split_ok = (
-            side_mid_ratio >= side_mid_thresh
-            and pan_std >= pan_std_thresh
-            and has_dual_sides
+        dual_split_ok = mix_info.side_mid_ratio >= side_mid_thresh and (
+            mix_info.pan_std >= pan_std_thresh
+            or mix_info.has_dual_sides
+            or mix_info.lr_centroid_diff_hz >= 220.0
         )
-        center_solo_split_ok = center_solo_ratio >= 0.08 and side_mid_ratio >= 0.12
+        center_solo_split_ok = center_solo_ratio >= 0.08 and mix_info.side_mid_ratio >= 0.12
         if not dual_split_ok and not center_solo_split_ok:
             _clear_stale()
             return GuitarStereoSplitResult(
-                False,
-                round(side_mid_ratio, 4),
-                round(pan_std, 4),
-                None,
-                None,
+                is_stereo_split=False,
+                side_mid_ratio=mix_info.side_mid_ratio,
+                pan_std=mix_info.pan_std,
+                guitar_left_path=None,
+                guitar_right_path=None,
                 lead_side="left",
                 center_solo_ratio=round(center_solo_ratio, 4),
-                lr_chroma_corr=round(lr_chroma_corr, 4),
-                lr_onset_agreement=round(lr_onset_agreement, 4),
+                lr_chroma_corr=mix_info.lr_fullpitch_corr,
+                lr_onset_agreement=mix_info.lr_onset_agreement,
+                archetype="panned_twin",
+                lr_fullpitch_corr=mix_info.lr_fullpitch_corr,
+                lr_centroid_diff_hz=mix_info.lr_centroid_diff_hz,
+                mid_lead_excess=mix_info.mid_lead_excess,
             )
 
-        # Choose lead_side via side spectral centroid (or default left on tie)
         l_side_pow = np.sum(mask_l_side * mag_l2, axis=1)
         r_side_pow = np.sum(mask_r_side * mag_r2, axis=1)
         l_cent = float(np.sum(freqs * l_side_pow) / (np.sum(l_side_pow) + eps))
@@ -193,7 +219,6 @@ def split_stereo_guitar_audio(
             "right" if r_cent > l_cent * 1.05 else "left"
         )
 
-        # Route Center-Solo exclusively to lead_side (attenuated on rhythm_side); split non-solo evenly
         n_frames = tf_tot.shape[1]
         c_weight_left = np.full((1, n_frames), 0.5, dtype=np.float32)
         c_weight_right = np.full((1, n_frames), 0.5, dtype=np.float32)
@@ -213,7 +238,6 @@ def split_stereo_guitar_audio(
         _, r_ch_l = istft(z_l * mask_right, fs=44100, nperseg=nperseg, noverlap=noverlap)
         _, r_ch_r = istft(z_r * mask_right, fs=44100, nperseg=nperseg, noverlap=noverlap)
 
-        n_samples = stereo.shape[1]
         left_stereo = np.stack(
             [l_ch_l[:n_samples], l_ch_r[:n_samples]], axis=0
         ).astype(np.float32)
@@ -226,14 +250,18 @@ def split_stereo_guitar_audio(
 
         return GuitarStereoSplitResult(
             is_stereo_split=True,
-            side_mid_ratio=round(side_mid_ratio, 4),
-            pan_std=round(pan_std, 4),
+            side_mid_ratio=mix_info.side_mid_ratio,
+            pan_std=mix_info.pan_std,
             guitar_left_path=left_out,
             guitar_right_path=right_out,
             lead_side=lead_side,
             center_solo_ratio=round(center_solo_ratio, 4),
-            lr_chroma_corr=round(lr_chroma_corr, 4),
-            lr_onset_agreement=round(lr_onset_agreement, 4),
+            lr_chroma_corr=mix_info.lr_fullpitch_corr,
+            lr_onset_agreement=mix_info.lr_onset_agreement,
+            archetype="panned_twin",
+            lr_fullpitch_corr=mix_info.lr_fullpitch_corr,
+            lr_centroid_diff_hz=mix_info.lr_centroid_diff_hz,
+            mid_lead_excess=mix_info.mid_lead_excess,
         )
     finally:
         del stereo

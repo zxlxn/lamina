@@ -44,6 +44,8 @@ GuitarTuningId = Literal["standard", "eb_standard", "drop_d"]
 GuitarTuningOption = Literal["auto", "standard", "eb_standard", "drop_d"]
 GuitarTone = Literal["clean_acoustic", "distorted_electric"]
 
+GuitarMixArchetype = Literal["unified", "panned_twin", "wide_rhythm_center_lead"]
+
 SeparationEngineId = Literal["htdemucs_6s", "bs_roformer_sw", "roformer_hybrid"]
 AudioExportFormat = Literal["mp3", "wav"]
 
@@ -162,10 +164,14 @@ class StemPresenceInfo(BaseModel):
 class InstrumentPresenceReport(BaseModel):
     stems: dict[StemName, StemPresenceInfo]
     guitar_count: Literal[0, 1, 2]
+    guitar_mix_archetype: GuitarMixArchetype = "unified"
     guitar_stereo_pan_std: float = 0.0
     guitar_side_mid_ratio: float = 0.0
     guitar_polyphony_ratio: float = 0.0
     guitar_lr_chroma_corr: float = 0.0
+    guitar_lr_fullpitch_corr: float = 0.0
+    guitar_lr_centroid_diff_hz: float = 0.0
+    guitar_mid_lead_excess: float = 0.0
     guitar_lr_onset_agreement: float = 0.0
     skipped_midi_stems: list[StemName] = Field(default_factory=list)
 

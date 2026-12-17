@@ -79,10 +79,10 @@ def test_instrument_detector_bleed_filter_and_guitar_count(
     drums = (0.35 * np.sin(2.0 * np.pi * 100.0 * t)).astype(np.float32)
     bass = (0.30 * np.sin(2.0 * np.pi * 82.4 * t)).astype(np.float32)
     guitar_mono = (0.35 * np.sin(2.0 * np.pi * 220.0 * t)).astype(np.float32)
-    # Faint high-frequency cymbal + broadband bleed only in vocals.wav (instrumental song)
+    # Ultra-faint instrumental residual bleed only (< -28 dB and < -42 dBFS)
     vocal_bleed = (
-        0.045 * np.sin(2.0 * np.pi * 6800.0 * t)
-        + 0.015 * rng.standard_normal(t.size).astype(np.float32)
+        0.004 * np.sin(2.0 * np.pi * 6800.0 * t)
+        + 0.002 * rng.standard_normal(t.size).astype(np.float32)
     ).astype(np.float32)
 
     stems_dir = tmp_path / "inst_stems"
@@ -144,6 +144,16 @@ def test_instrument_detector_bleed_filter_and_guitar_count(
     )
     assert "vocals" not in res_forced["skipped_stems"]
 
+    # Rock / husky / reverb vocals (noisy overtones, moderate level) -> MUST stay vocals.present == True
+    husky_reverb_vocals = (
+        0.12 * np.sin(2.0 * np.pi * 380.0 * t)
+        + 0.08 * np.sin(2.0 * np.pi * 1900.0 * t)
+        + 0.06 * rng.standard_normal(t.size).astype(np.float32)
+    ).astype(np.float32)
+    _write_wav(stem_paths["vocals"], husky_reverb_vocals, sr=sr)
+    report_husky = analyze_instrument_presence(stem_paths, ffmpeg_bin=resolve_ffmpeg_bin())
+    assert report_husky.stems["vocals"].present is True
+
     # Real vocal formants -> vocals.present is True; dual stereo guitar -> guitar_count == 2
     real_vocals = (
         0.30 * np.sin(2.0 * np.pi * 440.0 * t)
@@ -163,6 +173,7 @@ def test_instrument_detector_bleed_filter_and_guitar_count(
     report_dual = analyze_instrument_presence(stem_paths, ffmpeg_bin=resolve_ffmpeg_bin())
     assert report_dual.stems["vocals"].present is True
     assert report_dual.guitar_count == 2
+    assert report_dual.guitar_mix_archetype == "panned_twin"
 
     # Silent guitar -> guitar_count == 0
     _write_wav(stem_paths["guitar"], np.zeros_like(t), sr=sr)
@@ -415,8 +426,8 @@ def test_dettato_basic_pitch_ensemble_validation() -> None:
 def test_default_separation_engine_by_device(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert resolve_default_separation_engine("cuda") == "bs_roformer_sw"
-    assert resolve_default_separation_engine("mps") == "bs_roformer_sw"
+    assert resolve_default_separation_engine("cuda") == "htdemucs_6s"
+    assert resolve_default_separation_engine("mps") == "htdemucs_6s"
     assert resolve_default_separation_engine("cpu") == "htdemucs_6s"
 
     from fastapi.testclient import TestClient
@@ -428,7 +439,7 @@ def test_default_separation_engine_by_device(
     with TestClient(app) as client:
         resp = client.get("/api/system/hardware")
         assert resp.status_code == 200
-        assert resp.json()["default_separation_engine"] == "bs_roformer_sw"
+        assert resp.json()["default_separation_engine"] == "htdemucs_6s"
 
 
 def test_midi_pipeline_reports_granular_progress_and_pauses_in_postprocessing(
@@ -630,3 +641,176 @@ def test_bs_roformer_sw_emits_progress_and_injects_ffmpeg_path(
     assert "separating_stems" in stages
     assert "writing_stems" in stages
     assert os.environ.get("PATH", "").split(os.pathsep)[0] == str(fake_bin_dir)
+
+
+def test_3layer_guitar_archetypes_atomic_chords_and_alphatex_toggle(
+    tmp_path: Path,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    sr = 44100
+    dur = 2.6
+    t = np.linspace(0.0, dur, int(sr * dur), endpoint=False, dtype=np.float32)
+
+    def _make_stems(sub: str, guitar_stereo: np.ndarray) -> dict[str, Path]:
+        d = tmp_path / sub
+        paths: dict[str, Path] = {}
+        for k in STEM_NAMES:
+            p = d / f"{k}.wav"
+            _write_wav(
+                p,
+                guitar_stereo if k == "guitar" else np.zeros((2, t.size), dtype=np.float32),
+                sr=sr,
+            )
+            paths[k] = p
+        return paths
+
+    # 1) Type B: Panned twin playing octave-apart notes (110 Hz L vs 220 Hz R) -> full-pitch CQT splits them
+    type_b_wav = np.stack(
+        [
+            0.35 * np.sin(2.0 * np.pi * 110.0 * t),
+            0.35 * np.sin(2.0 * np.pi * 220.0 * t),
+        ],
+        axis=0,
+    ).astype(np.float32)
+    rep_b = analyze_instrument_presence(
+        _make_stems("type_b_oct", type_b_wav), ffmpeg_bin=resolve_ffmpeg_bin()
+    )
+    assert rep_b.guitar_mix_archetype == "panned_twin"
+    assert rep_b.guitar_count == 2
+    assert rep_b.guitar_lr_fullpitch_corr < 0.78
+
+    # 2) Type C: Wide double-tracked L/R low rhythm (18ms delayed take) + center high-mid solo (>= 400Hz)
+    rng = np.random.default_rng(7)
+    rhy_wave = (
+        0.28 * np.sin(2.0 * np.pi * 146.83 * t)
+        + 0.20 * np.sin(2.0 * np.pi * 220.0 * t)
+    ).astype(np.float32)
+    delay_samples = int(0.018 * sr)
+    rhy_r_wave = np.roll(rhy_wave, delay_samples) * 0.92 + 0.01 * rng.standard_normal(t.size).astype(np.float32)
+    solo_env = ((t >= 0.3) & (t <= 2.3)).astype(np.float32)
+    center_solo = (0.36 * solo_env * np.sin(2.0 * np.pi * 880.0 * t)).astype(np.float32)
+
+    type_c_paths = _make_stems(
+        "type_c_ms",
+        np.stack([rhy_wave + center_solo, rhy_r_wave + center_solo], axis=0).astype(np.float32),
+    )
+    rep_c = analyze_instrument_presence(type_c_paths, ffmpeg_bin=resolve_ffmpeg_bin())
+    assert rep_c.guitar_mix_archetype == "wide_rhythm_center_lead"
+    assert rep_c.guitar_count == 2
+    assert rep_c.guitar_mid_lead_excess >= 0.25
+
+    split_c = split_stereo_guitar_audio(
+        type_c_paths["guitar"],
+        tmp_path / "type_c_ms",
+        ffmpeg_bin=resolve_ffmpeg_bin(),
+        guitar_count=rep_c.guitar_count,
+    )
+    assert split_c.is_stereo_split is True
+    assert split_c.archetype == "wide_rhythm_center_lead"
+    assert split_c.guitar_left_path is not None and split_c.guitar_right_path is not None
+    assert _band_energy(split_c.guitar_left_path, 820.0, 940.0, 0.5, 2.1) > (
+        _band_energy(split_c.guitar_right_path, 820.0, 940.0, 0.5, 2.1) * 4.0
+    )
+
+    # 3) Layer-2: Sustaining power chord [40, 47] stays intact in rhythm while +6st independent onset solo [53] -> lead
+    layer2_notes = [
+        NoteEvent(pitch=40, start=0.0, end=1.0, velocity=95),
+        NoteEvent(pitch=47, start=0.015, end=1.0, velocity=92),
+        NoteEvent(pitch=53, start=0.25, end=0.75, velocity=105),
+    ]
+    l2_lead, l2_rhythm, l2_meta = split_guitar_notes(layer2_notes, bpm=120.0)
+    assert [n.pitch for n in l2_lead] == [53]
+    assert {n.pitch for n in l2_rhythm} == {40, 47}
+    assert l2_meta["coexistence_ratio"] >= 0.10
+
+    # 4) Layer-3: GET /api/midi/{job_id}/alphatex dynamically merges split tracks & splits single track
+    settings = Settings(tmp_dir=tmp_path / "api_cache", max_concurrent_jobs=1)
+    settings.ensure_dirs()
+    app = create_app(settings)
+    with TestClient(app) as client:
+        from app.schemas import AudioMetadata, JobRecord
+
+        cache = CacheManager(settings.cache_dir)
+        sha = "c" * 64
+        src_wav = tmp_path / "toggle.wav"
+        _write_wav(src_wav, np.zeros((2, 4410), dtype=np.float32), sr=sr)
+        cache.save_upload(
+            sha,
+            src_wav,
+            ".wav",
+            "toggle.wav",
+            AudioMetadata(
+                format="wav",
+                duration_seconds=4.0,
+                sample_rate=sr,
+                channels=2,
+                file_size_bytes=src_wav.stat().st_size,
+                extractor="soundfile",
+                probe_ms=1.0,
+            ),
+        )
+
+        split_job_id = "job_split_1"
+        notes_split_path = cache.get_midi_notes_json_path(sha, "opt1")
+        notes_split_path.parent.mkdir(parents=True, exist_ok=True)
+        notes_split_path.write_text(
+            '{"sha256": "' + sha + '", "options_hash": "opt1", "bpm": 120.0, "tracks": {'
+            '"guitar_lead": [{"pitch": 76, "start": 0.0, "end": 0.5, "velocity": 100}],'
+            '"guitar_rhythm": [{"pitch": 40, "start": 0.0, "end": 0.5, "velocity": 95}]'
+            "}}",
+            encoding="utf-8",
+        )
+        now = time.time()
+        app.state.job_manager._jobs[split_job_id] = JobRecord(
+            job_id=split_job_id,
+            sha256=sha,
+            job_type="transcribe_midi",
+            status="succeeded",
+            progress=100.0,
+            stage="completed",
+            created_at=now,
+            updated_at=now,
+            result={
+                "sha256": sha,
+                "options_hash": "opt1",
+                "bpm": 120.0,
+                "notes_json_path": str(notes_split_path),
+            },
+        )
+        merged_resp = client.get(f"/api/midi/{split_job_id}/alphatex?track=guitar")
+        assert merged_resp.status_code == 200
+        assert merged_resp.json()["note_count"] == 2
+
+        single_job_id = "job_single_1"
+        notes_single_path = cache.get_midi_notes_json_path(sha, "opt2")
+        notes_single_path.parent.mkdir(parents=True, exist_ok=True)
+        notes_single_path.write_text(
+            '{"sha256": "' + sha + '", "options_hash": "opt2", "bpm": 120.0, "tracks": {'
+            '"guitar": ['
+            '{"pitch": 40, "start": 0.0, "end": 0.8, "velocity": 95},'
+            '{"pitch": 47, "start": 0.01, "end": 0.8, "velocity": 92},'
+            '{"pitch": 53, "start": 0.25, "end": 0.75, "velocity": 105}'
+            "]}}",
+            encoding="utf-8",
+        )
+        app.state.job_manager._jobs[single_job_id] = JobRecord(
+            job_id=single_job_id,
+            sha256=sha,
+            job_type="transcribe_midi",
+            status="succeeded",
+            progress=100.0,
+            stage="completed",
+            created_at=now,
+            updated_at=now,
+            result={
+                "sha256": sha,
+                "options_hash": "opt2",
+                "bpm": 120.0,
+                "notes_json_path": str(notes_single_path),
+            },
+        )
+        lead_resp = client.get(f"/api/midi/{single_job_id}/alphatex?track=guitar_lead")
+        rhy_resp = client.get(f"/api/midi/{single_job_id}/alphatex?track=guitar_rhythm")
+        assert lead_resp.status_code == 200 and lead_resp.json()["note_count"] == 1
+        assert rhy_resp.status_code == 200 and rhy_resp.json()["note_count"] == 2

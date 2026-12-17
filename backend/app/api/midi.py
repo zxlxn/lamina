@@ -117,6 +117,53 @@ def get_midi_notes(request: Request, job_id: str) -> MidiNotesResponse:
     )
 
 
+def _dict_to_notes(items: list[dict[str, Any]]) -> list[NoteEvent]:
+    return [
+        NoteEvent(
+            pitch=int(n["pitch"]),
+            start=float(n["start"]),
+            end=float(n["end"]),
+            velocity=int(n.get("velocity", 90)),
+            pan_score=float(n.get("pan_score", 0.0)),
+        )
+        for n in items
+    ]
+
+
+def _merge_guitar_notes(lead: list[NoteEvent], rhythm: list[NoteEvent]) -> list[NoteEvent]:
+    """Combine First & Second Guitar tracks into a playable single-guitar score."""
+    merged = sorted([*lead, *rhythm], key=lambda n: (n.start, n.pitch))
+    deduped: list[NoteEvent] = []
+    for n in merged:
+        duplicate = False
+        for idx in range(len(deduped) - 1, -1, -1):
+            prev = deduped[idx]
+            if n.start - prev.start > 0.030:
+                break
+            if prev.pitch == n.pitch:
+                if n.velocity > prev.velocity:
+                    deduped[idx] = NoteEvent(
+                        pitch=prev.pitch,
+                        start=min(prev.start, n.start),
+                        end=max(prev.end, n.end),
+                        velocity=n.velocity,
+                        pan_score=0.0,
+                    )
+                duplicate = True
+                break
+        if not duplicate:
+            deduped.append(
+                NoteEvent(
+                    pitch=n.pitch,
+                    start=n.start,
+                    end=n.end,
+                    velocity=n.velocity,
+                    pan_score=0.0,
+                )
+            )
+    return deduped
+
+
 @router.get("/{job_id}/alphatex", response_model=AlphaTexResponse)
 def get_midi_alphatex(
     request: Request,
@@ -128,12 +175,6 @@ def get_midi_alphatex(
     payload = json.loads(notes_path.read_text(encoding="utf-8"))
     raw_tracks = payload.get("tracks") or {}
 
-    if track not in raw_tracks:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Track '{track}' not present in MIDI job {job_id}",
-        )
-
     sha256 = str(payload.get("sha256") or result.get("sha256") or "")
     options_hash = str(
         payload.get("options_hash") or result.get("options_hash") or ""
@@ -141,16 +182,27 @@ def get_midi_alphatex(
     bpm = float(payload.get("bpm") or result.get("bpm") or 120.0)
     base_name = _resolve_base_name(cache, sha256)
 
-    notes = [
-        NoteEvent(
-            pitch=int(n["pitch"]),
-            start=float(n["start"]),
-            end=float(n["end"]),
-            velocity=int(n.get("velocity", 90)),
-            pan_score=float(n.get("pan_score", 0.0)),
+    if track in raw_tracks:
+        notes = _dict_to_notes(raw_tracks[track])
+    elif track == "guitar" and (
+        "guitar_lead" in raw_tracks or "guitar_rhythm" in raw_tracks
+    ):
+        lead_list = _dict_to_notes(raw_tracks.get("guitar_lead") or [])
+        rhythm_list = _dict_to_notes(raw_tracks.get("guitar_rhythm") or [])
+        notes = _merge_guitar_notes(lead_list, rhythm_list)
+    elif track in ("guitar_lead", "guitar_rhythm") and "guitar" in raw_tracks:
+        from app.services.midi.multi_guitar_split import split_guitar_notes
+
+        single_notes = _dict_to_notes(raw_tracks["guitar"])
+        dyn_lead, dyn_rhythm, _meta = split_guitar_notes(
+            single_notes, audio_path=None, bpm=bpm
         )
-        for n in raw_tracks[track]
-    ]
+        notes = dyn_lead if track == "guitar_lead" else dyn_rhythm
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Track '{track}' not present in MIDI job {job_id}",
+        )
 
     built = build_alphatex(
         notes=notes,

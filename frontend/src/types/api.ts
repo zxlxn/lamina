@@ -90,13 +90,22 @@ export interface StemPresenceInfo {
   reason?: string;
 }
 
+export type GuitarMixArchetype =
+  | "unified"
+  | "panned_twin"
+  | "wide_rhythm_center_lead";
+
 export interface InstrumentPresenceReport {
   stems: Record<StemName, StemPresenceInfo>;
   guitar_count: 0 | 1 | 2;
+  guitar_mix_archetype?: GuitarMixArchetype;
   guitar_stereo_pan_std?: number;
   guitar_side_mid_ratio?: number;
   guitar_polyphony_ratio?: number;
   guitar_lr_chroma_corr?: number;
+  guitar_lr_fullpitch_corr?: number;
+  guitar_lr_centroid_diff_hz?: number;
+  guitar_mid_lead_excess?: number;
   guitar_lr_onset_agreement?: number;
   skipped_midi_stems: StemName[];
 }
@@ -114,6 +123,7 @@ export interface SeparationResult {
   downbeat_offset?: number;
   tuning_cents?: number;
   instrument_presence?: InstrumentPresenceReport | null;
+  guitar_mix_archetype?: GuitarMixArchetype;
   guitar_lead_side?: "left" | "right";
   guitar_center_solo_ratio?: number;
   fallback_engine?: string | null;

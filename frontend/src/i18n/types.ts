@@ -212,6 +212,9 @@ export interface Messages {
     tuningEb: string;
     tuningDropD: string;
     leftHandedBadge: string;
+    guitarModeLabel: string;
+    guitarModeSingle: string;
+    guitarModeSplit: string;
   };
   pianoRoll: {
     sectionTitle: string;
@@ -309,7 +312,11 @@ export interface Messages {
     tabAppearance: string;
     tabEngine: string;
     tabStorage: string;
+    tabBeta: string;
     tabAbout: string;
+    betaIntro: string;
+    betaRoformerLabel: string;
+    betaRoformerDesc: string;
     themeLabel: string;
     themeLight: string;
     themeDark: string;

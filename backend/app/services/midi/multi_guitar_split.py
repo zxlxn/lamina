@@ -140,9 +140,10 @@ def analyze_stereo_lcr(
 
 def _cluster_simultaneous(
     notes: list[NoteEvent],
-    onset_window_s: float = 0.050,
+    onset_window_s: float = 0.045,
     overlap_tol_s: float = 0.025,
 ) -> list[list[NoteEvent]]:
+    """Cluster simultaneous notes (strictly by 45ms onset window when overlap_tol_s<=0)."""
     if not notes:
         return []
     ordered = sorted(notes, key=lambda n: (n.start, n.pitch))
@@ -152,7 +153,9 @@ def _cluster_simultaneous(
 
     for note in ordered[1:]:
         overlap = min(cluster_max_end, note.end) - note.start
-        if abs(note.start - cluster_start) <= onset_window_s or overlap > overlap_tol_s:
+        within_onset = abs(note.start - cluster_start) <= onset_window_s
+        within_overlap = overlap_tol_s > 0 and overlap > overlap_tol_s
+        if within_onset or within_overlap:
             clusters[-1].append(note)
             cluster_max_end = max(cluster_max_end, note.end)
         else:
@@ -278,15 +281,91 @@ def _enforce_fretboard_playability(
     return final_lead, final_rhythm, collisions
 
 
+def _smooth_bars_hysteresis(
+    lead_notes: list[NoteEvent],
+    rhythm_notes: list[NoteEvent],
+    bar_dur: float,
+    locked_chord_keys: set[tuple[int, int]],
+) -> tuple[list[NoteEvent], list[NoteEvent], float]:
+    """Smooth single-bar monophonic flickers (>=2 consecutive bars hysteresis) and compute coexistence_ratio."""
+    all_bars: set[int] = set()
+    lead_by_bar: dict[int, list[NoteEvent]] = {}
+    rhythm_by_bar: dict[int, list[NoteEvent]] = {}
+
+    for n in lead_notes:
+        b = max(0, int(n.start / bar_dur))
+        all_bars.add(b)
+        lead_by_bar.setdefault(b, []).append(n)
+    for n in rhythm_notes:
+        b = max(0, int(n.start / bar_dur))
+        all_bars.add(b)
+        rhythm_by_bar.setdefault(b, []).append(n)
+
+    if not all_bars:
+        return lead_notes, rhythm_notes, 0.0
+
+    max_bar = max(all_bars)
+    # Assign primary role for each active bar ("both", "lead", "rhythm")
+    states: dict[int, str] = {}
+    for b in sorted(all_bars):
+        has_l = bool(lead_by_bar.get(b))
+        has_r = bool(rhythm_by_bar.get(b))
+        if has_l and has_r:
+            states[b] = "both"
+        elif has_l:
+            states[b] = "lead"
+        else:
+            states[b] = "rhythm"
+
+    # Hysteresis: eliminate 1-bar monophonic flickers (X -> Y -> X becomes X -> X -> X)
+    for b in range(1, max_bar):
+        prev_s = states.get(b - 1)
+        cur_s = states.get(b)
+        next_s = states.get(b + 1)
+        if not prev_s or not cur_s or not next_s:
+            continue
+        if prev_s == next_s and cur_s != prev_s and cur_s in ("lead", "rhythm") and prev_s in ("lead", "rhythm"):
+            if prev_s == "rhythm" and lead_by_bar.get(b):
+                rhythm_by_bar.setdefault(b, []).extend(lead_by_bar[b])
+                lead_by_bar[b] = []
+                states[b] = "rhythm"
+            elif prev_s == "lead" and rhythm_by_bar.get(b):
+                movable = [
+                    n
+                    for n in rhythm_by_bar[b]
+                    if (int(round(n.start * 1000)), n.pitch) not in locked_chord_keys
+                ]
+                if len(movable) == len(rhythm_by_bar[b]):
+                    lead_by_bar.setdefault(b, []).extend(movable)
+                    rhythm_by_bar[b] = []
+                    states[b] = "lead"
+
+    final_lead: list[NoteEvent] = []
+    final_rhythm: list[NoteEvent] = []
+    coexist_count = 0
+    for b in sorted(all_bars):
+        bl = lead_by_bar.get(b) or []
+        br = rhythm_by_bar.get(b) or []
+        final_lead.extend(bl)
+        final_rhythm.extend(br)
+        if bl and br:
+            coexist_count += 1
+
+    coexistence_ratio = coexist_count / max(1, len(all_bars))
+    return final_lead, final_rhythm, round(coexistence_ratio, 4)
+
+
 def split_guitar_notes(
     notes: list[NoteEvent],
     audio_path: Path | None = None,
     ffmpeg_bin: str = "ffmpeg",
+    bpm: float = 120.0,
 ) -> tuple[list[NoteEvent], list[NoteEvent], dict[str, Any]]:
-    """3-priority Guitar 1 (Lead) & Guitar 2 (Rhythm) splitter:
+    """Layer-2 Guitar 1 (Lead) & Guitar 2 (Rhythm) splitter:
     1. Per-note fundamental-band stereo L/R panning clusters
-    2. Center overlap: 50ms simultaneous chords/low rhythm vs high monophonic melody
-    3. Fretboard collision resolution (>5 frets or >6 simultaneous voices)
+    2. 45ms Atomic Chord Units kept whole in Second Guitar + upper sustaining solos (>35ms, >=+5st) -> First Guitar
+    3. Bar-level 2-bar hysteresis smoothing & coexistence_ratio check (>=0.10)
+    4. Fretboard collision resolution (>5 frets or >6 simultaneous voices)
     """
     lcr_summary = {"left": 0.0, "center": 1.0, "right": 0.0}
     working = list(notes)
@@ -301,6 +380,8 @@ def split_guitar_notes(
             "lcr_energy": lcr_summary,
             "split_strategy": "empty",
             "lead_side": None,
+            "coexistence_ratio": 0.0,
+            "is_dual_confirmed": False,
         }
 
     pan_thresh = 0.22
@@ -310,6 +391,7 @@ def split_guitar_notes(
 
     lead_notes: list[NoteEvent] = []
     rhythm_notes: list[NoteEvent] = []
+    locked_chord_keys: set[tuple[int, int]] = set()
     collision_clusters = 0
     split_strategy = "center_chord_vs_lead"
     lead_side: str | None = None
@@ -334,7 +416,68 @@ def split_guitar_notes(
     else:
         remaining_for_center = working
 
-    # Priority 2: Center overlap / mono separation (50ms chord vs monophonic skyline lead)
+    # Priority 2: Layer-2 45ms Atomic Chord Units vs sustaining upper solo
+    onset_units = _cluster_simultaneous(
+        remaining_for_center, onset_window_s=0.045, overlap_tol_s=0.0
+    )
+    active_chord_spans: list[tuple[float, float, int]] = []
+    monophonic_candidates: list[NoteEvent] = []
+
+    for unit in onset_units:
+        by_pitch = sorted(unit, key=lambda n: n.pitch)
+        if len(by_pitch) == 1:
+            monophonic_candidates.append(by_pitch[0])
+            continue
+
+        split_idx: int | None = None
+        for idx in range(len(by_pitch) - 1, 0, -1):
+            if by_pitch[idx].pitch - by_pitch[idx - 1].pitch > 9:
+                split_idx = idx
+                break
+
+        if split_idx is not None:
+            collision_clusters += 1
+            lower = by_pitch[:split_idx][:6]
+            upper = by_pitch[split_idx:]
+            rhythm_notes.extend(lower)
+            for ln in lower:
+                locked_chord_keys.add((int(round(ln.start * 1000)), ln.pitch))
+            if lower:
+                active_chord_spans.append(
+                    (
+                        min(n.start for n in lower),
+                        max(n.end for n in lower),
+                        max(n.pitch for n in lower),
+                    )
+                )
+            lead_notes.extend(_trim_monophonic_overlaps(upper))
+        elif len(by_pitch) > 6:
+            collision_clusters += 1
+            lower = by_pitch[:6]
+            rhythm_notes.extend(lower)
+            for ln in lower:
+                locked_chord_keys.add((int(round(ln.start * 1000)), ln.pitch))
+            active_chord_spans.append(
+                (
+                    min(n.start for n in lower),
+                    max(n.end for n in lower),
+                    max(n.pitch for n in lower),
+                )
+            )
+            lead_notes.extend(by_pitch[6:])
+        else:
+            # 45ms Atomic Chord Unit (2..6 voices, playable stretch): never split!
+            rhythm_notes.extend(by_pitch)
+            for cn in by_pitch:
+                locked_chord_keys.add((int(round(cn.start * 1000)), cn.pitch))
+            active_chord_spans.append(
+                (
+                    min(n.start for n in by_pitch),
+                    max(n.end for n in by_pitch),
+                    max(n.pitch for n in by_pitch),
+                )
+            )
+
     lead_register = (
         sum(n.pitch for n in lead_notes) / len(lead_notes) if lead_notes else 72.0
     )
@@ -344,66 +487,51 @@ def split_guitar_notes(
         else 52.0
     )
 
-    for cluster in _cluster_simultaneous(remaining_for_center, onset_window_s=0.050):
-        by_pitch = sorted(cluster, key=lambda n: n.pitch)
-        if len(by_pitch) == 1:
-            single = by_pitch[0]
-            dist_lead = abs(single.pitch - lead_register)
-            dist_rhythm = abs(single.pitch - rhythm_register)
-            if single.pitch >= 62 and dist_lead <= dist_rhythm + 2.0:
-                lead_notes.append(single)
-                lead_register = 0.7 * lead_register + 0.3 * single.pitch
-            else:
-                rhythm_notes.append(single)
-                rhythm_register = 0.7 * rhythm_register + 0.3 * single.pitch
+    for single in monophonic_candidates:
+        # Sustaining chord upper solo check: >= chord_top + 5st & independent attack (>35ms)
+        over_chord_solo = any(
+            (single.start - c_start) > 0.035
+            and single.start < (c_end - 0.010)
+            and single.pitch >= (c_top + 5)
+            for c_start, c_end, c_top in active_chord_spans
+        )
+        if over_chord_solo:
+            lead_notes.append(single)
+            lead_register = 0.7 * lead_register + 0.3 * single.pitch
             continue
 
-        # Keep playable chords/power-chords (gap <= 9 st, <= 6 strings) whole in Second Guitar;
-        # only split when a wide gap (> 9 st) separates bass chord accompaniment from an upper solo line.
-        split_idx: int | None = None
-        for idx in range(len(by_pitch) - 1, 0, -1):
-            if by_pitch[idx].pitch - by_pitch[idx - 1].pitch > 9:
-                split_idx = idx
-                break
-
-        exceeds_six = len(by_pitch) > 6
-        if split_idx is not None:
-            collision_clusters += 1
-            lower = by_pitch[:split_idx]
-            upper = by_pitch[split_idx:]
-            lead_seg = _trim_monophonic_overlaps(upper)
-            lead_notes.extend(lead_seg)
-            if lead_seg:
-                lead_register = 0.7 * lead_register + 0.3 * (
-                    sum(n.pitch for n in lead_seg) / len(lead_seg)
-                )
-            rhythm_notes.extend(lower[:6])
-            if lower:
-                rhythm_register = 0.7 * rhythm_register + 0.3 * (
-                    sum(n.pitch for n in lower[:6]) / len(lower[:6])
-                )
-        elif exceeds_six:
-            collision_clusters += 1
-            lead_pick = by_pitch[-1]
-            rhythm_pool = by_pitch[:-1][:6]
-            lead_notes.append(lead_pick)
-            rhythm_notes.extend(rhythm_pool)
+        dist_lead = abs(single.pitch - lead_register)
+        dist_rhythm = abs(single.pitch - rhythm_register)
+        if single.pitch >= 62 and (bool(lead_notes) and dist_lead <= dist_rhythm + 2.0):
+            lead_notes.append(single)
+            lead_register = 0.7 * lead_register + 0.3 * single.pitch
         else:
-            # Simultaneous chord within 50ms (<=6 notes, compact spacing) -> Second Guitar (Rhythm)
-            rhythm_notes.extend(by_pitch)
-            rhythm_register = 0.7 * rhythm_register + 0.3 * (
-                sum(n.pitch for n in by_pitch) / len(by_pitch)
-            )
+            rhythm_notes.append(single)
+            rhythm_register = 0.7 * rhythm_register + 0.3 * single.pitch
+
+    bar_dur = 4.0 * (60.0 / max(40.0, min(240.0, float(bpm))))
+    smoothed_lead, smoothed_rhythm, coexistence_ratio = _smooth_bars_hysteresis(
+        lead_notes, rhythm_notes, bar_dur=bar_dur, locked_chord_keys=locked_chord_keys
+    )
 
     # Priority 3: Post-pass musical role rebalance & fretboard playability enforcement
     final_lead, final_rhythm, post_collisions = rebalance_guitar_roles(
-        lead_notes, rhythm_notes
+        smoothed_lead, smoothed_rhythm
     )
     collision_clusters += post_collisions
+
+    # Recompute final coexistence_ratio across bars after playability rebalance
+    l_bars = {max(0, int(n.start / bar_dur)) for n in final_lead}
+    r_bars = {max(0, int(n.start / bar_dur)) for n in final_rhythm}
+    all_b = l_bars | r_bars
+    if all_b:
+        coexistence_ratio = round(len(l_bars & r_bars) / len(all_b), 4)
 
     return final_lead, final_rhythm, {
         "collision_clusters": collision_clusters,
         "lcr_energy": lcr_summary,
         "split_strategy": split_strategy,
         "lead_side": lead_side,
+        "coexistence_ratio": coexistence_ratio,
+        "is_dual_confirmed": coexistence_ratio >= 0.10,
     }

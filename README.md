@@ -68,11 +68,11 @@
   <tr>
     <td width="50%" valign="top">
       <strong>1. 6-Stem Separation &amp; Zero-Wait Mixer</strong><br />
-      Separates <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, and <code>Other</code> with hardware-adaptive defaults (<code>BS-RoFormer-SW</code> high-quality mode on Apple MPS / NVIDIA CUDA, <code>HTDemucs 6s</code> standard mode on CPU) and automatic two-stage BPM / Beat Grid / Key analysis (with manual popover adjustment). Plays original audio immediately and hot-swaps seamlessly to the 6-channel WebAudio mixer with <code>0–150%</code> faders, Mute/Solo, and 320 kbps MP3/WAV export.
+      Separates <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, and <code>Other</code> using stable <code>HTDemucs 6s</code> by default (with experimental <code>BS-RoFormer-SW</code> available in Settings &rarr; Beta), conservative level-based vocal/piano presence preservation, and two-stage BPM / Beat Grid / Key analysis (with manual popover adjustment). Plays original audio immediately and hot-swaps seamlessly to the 6-channel WebAudio mixer with <code>0–150%</code> faders, Mute/Solo, and 320 kbps MP3/WAV export.
     </td>
     <td width="50%" valign="top">
-      <strong>2. Dettato × Basic Pitch Guitar Ensemble &amp; First/Second Split</strong><br />
-      Combines <code>kobimusic/dettato</code> 30s chunked inference with <code>Basic Pitch</code> (<code>nmp.onnx</code>) cross-validation to suppress distortion overtone ghosts (<code>+12/+19/+24</code>) while preserving power chords. Uses spectral bleed filtering plus L/R chroma &amp; onset agreement to prevent double-tracked single guitars from splitting, and assigns chords/rhythm to <code>Second Guitar</code> and solos to <code>First Guitar</code> via 3-Zone azimuth decomposition.
+      <strong>2. 3-Layer First/Second Guitar Split &amp; Dettato × Basic Pitch Ensemble</strong><br />
+      Classifies guitar stems across 60-bin full-pitch CQT (<code>C2–B6</code>) and Mid/Side energy into <code>unified</code>, <code>panned_twin</code>, or <code>wide_rhythm_center_lead</code> mixes, preserves 45 ms Atomic Chord Units in <code>Second Guitar</code> while routing sustaining solos to <code>First Guitar</code>, and provides a 1-click <code>Single Guitar | First &amp; Second</code> tab toggle with zero re-transcription. Combines <code>kobimusic/dettato</code> with <code>Basic Pitch</code> (<code>nmp.onnx</code>) to suppress distortion overtone ghosts.
     </td>
   </tr>
   <tr>
@@ -91,8 +91,8 @@
       Reopens cached stems, MIDI, <code>notes.json</code>, covers, and lyrics in ~0.5s via the slide-over Library drawer and exports/imports self-contained <code>.lamina</code> ZIP bundles (Opus 192k or MP3 320k + edited MIDI + analysis) for instant playback without re-analyzing. Enforces <code>MAX_CONCURRENT_JOBS = 1</code> FIFO queuing with ETA countdown and <strong>Run now</strong> preemption.
     </td>
     <td width="50%" valign="top">
-      <strong>6. Native Desktop App &amp; Light / Dark Slate UI</strong><br />
-      Tauri v2 shell isolates all writable data inside OS <code>app_data_dir</code>, spawns FastAPI on an ephemeral port, cleans up child process trees on exit, provides trilingual <strong>KO / JA / EN</strong> Light, Dark Slate, and System themes alongside hardware/storage settings, and checks GitHub Releases optionally via <code>tauri-plugin-updater</code>.
+      <strong>6. Native Desktop App &amp; Apple Neutral Charcoal Dark Mode</strong><br />
+      Tauri v2 shell isolates all writable data inside OS <code>app_data_dir</code>, spawns FastAPI on an ephemeral port, cleans up child process trees on exit, provides trilingual <strong>KO / JA / EN</strong> Light, Neutral Charcoal Dark, and System themes alongside performance, storage, and Beta settings, and checks GitHub Releases optionally via <code>tauri-plugin-updater</code>.
     </td>
   </tr>
 </table>
@@ -148,7 +148,7 @@
 | **Separation & DSP** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), `audio-separator` (`BS-RoFormer-SW`), librosa, scipy, soundfile, `static-ffmpeg` |
 | **MIDI & Tab Engine** | `dettato`, `onnxruntime` (CUDA / DirectML / CPU), `pretty_midi`, pure-Python Viterbi fretboard optimizer + AlphaTex builder |
 | **Catalog & Lyrics** | Apple iTunes Search/Lookup API, `ytmusicapi`, `yt-dlp`, `lrclib.net` |
-| **Frontend Studio** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas, Light / Dark Slate themes |
+| **Frontend Studio** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas, Light / Neutral Charcoal Dark themes |
 
 ---
 

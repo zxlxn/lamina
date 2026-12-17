@@ -249,6 +249,7 @@ def run_isolated_task(
                     "downbeat_offset": music_info.downbeat_offset,
                     "tuning_cents": music_info.tuning_cents,
                     "instrument_presence": instrument_presence.model_dump(),
+                    "guitar_mix_archetype": instrument_presence.guitar_mix_archetype,
                     "guitar_lead_side": guitar_lead_side,
                     "guitar_center_solo_ratio": guitar_center_solo_ratio,
                     "stems": stem_urls,

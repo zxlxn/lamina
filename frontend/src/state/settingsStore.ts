@@ -20,8 +20,7 @@ export interface UserSettings {
   theme: ThemeMode;
   scoreZoom: number;
   cpuThreadPreset: CpuThreadPreset;
-  separationEngine: SeparationEngineId;
-  separationEngineCustomized: boolean;
+  betaRoformerSeparation: boolean;
   autoGenerateScore: boolean;
   defaultBundleQuality: BundleQuality;
 }
@@ -32,11 +31,16 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   theme: "system",
   scoreZoom: 100,
   cpuThreadPreset: "auto_75",
-  separationEngine: "htdemucs_6s",
-  separationEngineCustomized: false,
+  betaRoformerSeparation: false,
   autoGenerateScore: true,
   defaultBundleQuality: "compact",
 };
+
+export function resolveSeparationEngineFromSettings(
+  betaRoformerSeparation: boolean,
+): SeparationEngineId {
+  return betaRoformerSeparation ? "bs_roformer_sw" : "htdemucs_6s";
+}
 
 function sanitizeSettings(raw: unknown): UserSettings {
   if (!raw || typeof raw !== "object") {
@@ -57,16 +61,10 @@ function sanitizeSettings(raw: unknown): UserSettings {
     obj.cpuThreadPreset === "max_100"
       ? obj.cpuThreadPreset
       : DEFAULT_USER_SETTINGS.cpuThreadPreset;
-  const separationEngine: SeparationEngineId =
-    obj.separationEngine === "htdemucs_6s" ||
-    obj.separationEngine === "bs_roformer_sw" ||
-    obj.separationEngine === "roformer_hybrid"
-      ? obj.separationEngine
-      : DEFAULT_USER_SETTINGS.separationEngine;
-  const separationEngineCustomized =
-    typeof obj.separationEngineCustomized === "boolean"
-      ? obj.separationEngineCustomized
-      : DEFAULT_USER_SETTINGS.separationEngineCustomized;
+  const betaRoformerSeparation =
+    typeof obj.betaRoformerSeparation === "boolean"
+      ? obj.betaRoformerSeparation
+      : DEFAULT_USER_SETTINGS.betaRoformerSeparation;
   const autoGenerateScore =
     typeof obj.autoGenerateScore === "boolean"
       ? obj.autoGenerateScore
@@ -80,8 +78,7 @@ function sanitizeSettings(raw: unknown): UserSettings {
     theme,
     scoreZoom,
     cpuThreadPreset,
-    separationEngine,
-    separationEngineCustomized,
+    betaRoformerSeparation,
     autoGenerateScore,
     defaultBundleQuality,
   };

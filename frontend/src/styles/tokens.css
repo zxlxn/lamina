@@ -110,67 +110,67 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  /* Clean Dark Slate Surfaces & Hairline Borders */
-  --bg-canvas: #0b1120;
-  --bg-surface: #111827;
-  --bg-surface-muted: #1e293b;
-  --bg-surface-translucent: rgba(17, 24, 39, 0.78);
-  --bg-surface-card-soft: rgba(15, 23, 42, 0.68);
-  --bg-surface-strip: rgba(15, 23, 42, 0.48);
-  --bg-surface-track-card: rgba(15, 23, 42, 0.56);
-  --bg-surface-banner: rgba(17, 24, 39, 0.88);
-  --bg-surface-banner-soft: rgba(15, 23, 42, 0.68);
-  --bg-surface-current: rgba(30, 41, 59, 0.9);
-  --bg-surface-chip: rgba(30, 41, 59, 0.85);
-  --bg-control: rgba(17, 24, 39, 0.86);
-  --bg-hover-subtle: rgba(148, 163, 184, 0.12);
-  --bg-backdrop: rgba(2, 6, 23, 0.62);
-  --border-hairline: rgba(148, 163, 184, 0.18);
-  --border-hairline-soft: rgba(148, 163, 184, 0.16);
-  --border-strong: rgba(148, 163, 184, 0.34);
+  /* Apple Neutral Charcoal Surfaces & Hairline Borders */
+  --bg-canvas: #111113;
+  --bg-surface: #1c1c1e;
+  --bg-surface-muted: #242426;
+  --bg-surface-translucent: rgba(28, 28, 30, 0.84);
+  --bg-surface-card-soft: rgba(36, 36, 38, 0.78);
+  --bg-surface-strip: rgba(28, 28, 30, 0.72);
+  --bg-surface-track-card: rgba(36, 36, 38, 0.68);
+  --bg-surface-banner: rgba(28, 28, 30, 0.92);
+  --bg-surface-banner-soft: rgba(36, 36, 38, 0.80);
+  --bg-surface-current: rgba(44, 44, 46, 0.92);
+  --bg-surface-chip: #2c2c2e;
+  --bg-control: rgba(36, 36, 38, 0.90);
+  --bg-hover-subtle: rgba(255, 255, 255, 0.08);
+  --bg-backdrop: rgba(0, 0, 0, 0.64);
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-hairline-soft: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.16);
 
-  /* Low-saturation 5-6% Aurora Mesh */
-  --aurora-mesh-1: rgba(94, 234, 212, 0.05);
-  --aurora-mesh-2: rgba(125, 211, 252, 0.05);
-  --aurora-mesh-3: rgba(165, 180, 252, 0.05);
+  /* Aurora Mesh completely disabled on Neutral Charcoal dark mode */
+  --aurora-mesh-1: transparent;
+  --aurora-mesh-2: transparent;
+  --aurora-mesh-3: transparent;
 
-  /* Clean Dark Slate Liquid Glass */
-  --glass-bg: rgba(15, 23, 42, 0.74);
-  --glass-sheet-bg: rgba(15, 23, 42, 0.86);
-  --glass-border: rgba(148, 163, 184, 0.16);
+  /* Neutral Charcoal Liquid Glass */
+  --glass-bg: rgba(28, 28, 30, 0.84);
+  --glass-sheet-bg: rgba(28, 28, 30, 0.90);
+  --glass-border: rgba(255, 255, 255, 0.08);
   --glass-shadow:
-    inset 0 1px 0 rgba(248, 250, 252, 0.08),
-    0 12px 32px rgba(2, 6, 23, 0.45);
-  --shadow-dropdown: 0 12px 30px rgba(2, 6, 23, 0.55);
-  --shadow-sm: 0 1px 3px rgba(2, 6, 23, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 32px rgba(0, 0, 0, 0.48);
+  --shadow-dropdown: 0 12px 30px rgba(0, 0, 0, 0.56);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
 
-  /* Clean Dark Slate Accents */
-  --accent-primary: #f1f5f9;
-  --accent-primary-hover: #e2e8f0;
-  --text-on-primary: #0f172a;
-  --accent-slate: #94a3b8;
-  --pastel-tint-bg: rgba(125, 211, 252, 0.14);
-  --pastel-tint-bg-soft: rgba(125, 211, 252, 0.10);
-  --pastel-tint-bg-hover: rgba(125, 211, 252, 0.22);
-  --pastel-tint-border: rgba(125, 211, 252, 0.38);
-  --focus-ring: 0 0 0 3px rgba(125, 211, 252, 0.28);
+  /* Neutral Charcoal Accents */
+  --accent-primary: #f5f5f7;
+  --accent-primary-hover: #e5e5ea;
+  --text-on-primary: #111113;
+  --accent-slate: #a1a1a6;
+  --pastel-tint-bg: rgba(255, 255, 255, 0.10);
+  --pastel-tint-bg-soft: rgba(255, 255, 255, 0.06);
+  --pastel-tint-bg-hover: rgba(255, 255, 255, 0.16);
+  --pastel-tint-border: rgba(255, 255, 255, 0.22);
+  --focus-ring: 0 0 0 3px rgba(255, 255, 255, 0.18);
 
-  --slider-track-bg: rgba(148, 163, 184, 0.28);
-  --loop-range-bg: rgba(94, 234, 212, 0.30);
-  --beat-highlight-bg: rgba(125, 211, 252, 0.18);
-  --beat-cursor-color: #5eead4;
+  --slider-track-bg: rgba(255, 255, 255, 0.20);
+  --loop-range-bg: rgba(255, 255, 255, 0.24);
+  --beat-highlight-bg: rgba(255, 255, 255, 0.10);
+  --beat-cursor-color: #f5f5f7;
 
-  --badge-paused-text: #7dd3fc;
-  --badge-paused-bg: rgba(125, 211, 252, 0.14);
-  --badge-paused-border: rgba(125, 211, 252, 0.36);
+  --badge-paused-text: #f5f5f7;
+  --badge-paused-bg: rgba(255, 255, 255, 0.10);
+  --badge-paused-border: rgba(255, 255, 255, 0.22);
 
-  /* Text Hierarchy for Dark Slate */
-  --text-primary: #f1f5f9;
-  --text-brand: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  /* Apple Neutral Charcoal Text Hierarchy */
+  --text-primary: #f5f5f7;
+  --text-brand: #f5f5f7;
+  --text-secondary: #a1a1a6;
+  --text-muted: #6e6e73;
 
-  /* Crisp Pastel Stem Text on Dark Slate */
+  /* Stem Identifiers */
   --stem-vocals-bar: #5eead4;
   --stem-vocals-text: #5eead4;
 
@@ -186,15 +186,15 @@
   --stem-drums-bar: #93a8d8;
   --stem-drums-text: #93a8d8;
 
-  --stem-other-bar: #94a3b8;
-  --stem-other-text: #cbd5e1;
+  --stem-other-bar: #6e6e73;
+  --stem-other-text: #a1a1a6;
 
-  /* Semantic Status (Muted Slate-Friendly) */
-  --status-ok-bg: rgba(94, 234, 212, 0.12);
+  /* Semantic Status (Neutral Surface-Friendly) */
+  --status-ok-bg: rgba(94, 234, 212, 0.10);
   --status-ok-text: #5eead4;
-  --status-ok-border: rgba(94, 234, 212, 0.32);
+  --status-ok-border: rgba(94, 234, 212, 0.28);
 
-  --status-err-bg: rgba(248, 113, 113, 0.12);
+  --status-err-bg: rgba(248, 113, 113, 0.10);
   --status-err-text: #fca5a5;
-  --status-err-border: rgba(248, 113, 113, 0.34);
+  --status-err-border: rgba(248, 113, 113, 0.30);
 }
