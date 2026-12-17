@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from app.config import resolve_default_separation_engine
 from app.schemas import JobRecord, JobType, MidiCleanOptions
 from app.services.cache import CacheManager, write_json_atomic
 from app.services.midi import compute_midi_options_hash
@@ -123,7 +124,7 @@ class JobManager:
             extra_keys = set(options.keys()) - {"engine"}
             if extra_keys:
                 return None
-            engine = str(options.get("engine", "htdemucs_6s"))
+            engine = str(options.get("engine") or resolve_default_separation_engine())
             return f"separate_stems__{engine}"
         if job_type == "transcribe_midi":
             midi_opts = MidiCleanOptions.model_validate(options)
@@ -140,7 +141,7 @@ class JobManager:
         options: dict[str, Any],
     ) -> bool:
         if job_type == "separate_stems":
-            engine = str(options.get("engine", "htdemucs_6s"))
+            engine = str(options.get("engine") or resolve_default_separation_engine())
             return self.cache.get_all_stem_paths(sha256, engine) is not None
         if job_type == "transcribe_midi":
             midi_opts = MidiCleanOptions.model_validate(options)
@@ -720,7 +721,7 @@ class JobManager:
             (control_dir / "pause.flag").write_text("pause\n", encoding="utf-8")
 
         # Wait briefly for worker to reach a chunk/stem boundary & emit clean "paused"
-        deadline = time.time() + 3.0
+        deadline = time.time() + 2.0
         while time.time() < deadline:
             with self._lock:
                 cur = self._jobs.get(job_id)
@@ -749,15 +750,26 @@ class JobManager:
                 eta_seconds=None,
             )
 
-        if proc is not None and proc.is_alive():
-            proc.terminate()
-            proc.join(timeout=2.0)
-            if proc.is_alive():
-                proc.kill()
-                proc.join(timeout=1.0)
+        self._force_stop_process(proc, grace_timeout=0.4)
 
         self._dispatch_next()
         return updated
+
+    @staticmethod
+    def _force_stop_process(proc: Any, grace_timeout: float = 0.4) -> None:
+        if proc is None:
+            return
+        try:
+            if not proc.is_alive():
+                proc.join(timeout=0.1)
+                return
+            proc.terminate()
+            proc.join(timeout=grace_timeout)
+            if proc.is_alive():
+                proc.kill()
+                proc.join(timeout=0.5)
+        except Exception:
+            pass
 
     def resume_job(self, job_id: str) -> JobRecord:
         with self._lock:
@@ -783,7 +795,7 @@ class JobManager:
                 if rec.job_type == "transcribe_midi":
                     default_opts = MidiCleanOptions().model_dump()
                 elif rec.job_type == "separate_stems":
-                    default_opts = {"engine": "htdemucs_6s"}
+                    default_opts = {"engine": resolve_default_separation_engine()}
                 spec = {
                     "sha256": rec.sha256,
                     "job_type": rec.job_type,
@@ -858,16 +870,13 @@ class JobManager:
                 job_id,
                 status="failed",
                 stage="cancelled",
+                worker_pid=None,
                 eta_seconds=None,
                 error="Cancelled by user",
             )
 
-        if proc is not None and proc.is_alive():
-            proc.terminate()
-            proc.join(timeout=2.0)
-            if proc.is_alive():
-                proc.kill()
-                proc.join(timeout=1.0)
+        shutil.rmtree(self.jobs_dir / job_id, ignore_errors=True)
+        self._force_stop_process(proc, grace_timeout=0.4)
 
         self._dispatch_next()
         return updated
@@ -928,8 +937,7 @@ class JobManager:
             updated = self._jobs[job_id]
             live_updated = self._with_live_timing(updated, self._eta_states.get(job_id))
 
-        if preempt_proc is not None and preempt_proc.is_alive():
-            preempt_proc.terminate()
+        self._force_stop_process(preempt_proc, grace_timeout=0.4)
 
         return live_updated
 
@@ -1146,9 +1154,7 @@ class JobManager:
             threads = list(self._threads.values())
 
         for proc in procs:
-            if proc.is_alive():
-                proc.terminate()
-            proc.join(timeout=2.0)
+            self._force_stop_process(proc, grace_timeout=0.5)
 
         for thread in threads:
             thread.join(timeout=2.0)

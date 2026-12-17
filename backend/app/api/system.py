@@ -6,7 +6,12 @@ from pathlib import Path
 
 from fastapi import APIRouter, Request
 
-from app.config import Settings, configure_torch_runtime, resolve_torch_device
+from app.config import (
+    Settings,
+    configure_torch_runtime,
+    resolve_default_separation_engine,
+    resolve_torch_device,
+)
 from app.schemas import (
     CacheClearRequest,
     CacheClearResponse,
@@ -98,6 +103,7 @@ def _build_hardware_response(request: Request) -> SystemHardwareResponse:
         cpu_cores=cpu_cores,
         cpu_thread_preset=preset,
         cpu_threads=cpu_threads,
+        default_separation_engine=resolve_default_separation_engine(device),
         cache_size_bytes=cache_bytes,
         cache_size_mb=round(cache_bytes / (1024.0 * 1024.0), 2),
         temp_size_bytes=temp_bytes,

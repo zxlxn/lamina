@@ -3,6 +3,7 @@ from __future__ import annotations
 import gc
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,28 @@ def _load_mono_22k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[np.nda
     return mono, _BP_SAMPLE_RATE
 
 
+def select_onnx_providers() -> list[str]:
+    """Select ONNX Runtime providers safely (CPU-first on macOS to avoid CoreML hang)."""
+    if sys.platform == "darwin":
+        return ["CPUExecutionProvider"]
+    try:
+        import onnxruntime as ort
+
+        available = ort.get_available_providers()
+    except Exception:
+        return ["CPUExecutionProvider"]
+    preferred = [
+        p
+        for p in (
+            "CUDAExecutionProvider",
+            "DmlExecutionProvider",
+            "CPUExecutionProvider",
+        )
+        if p in available
+    ]
+    return preferred or ["CPUExecutionProvider"]
+
+
 def _decode_basic_pitch_onnx(
     y: np.ndarray,
     onnx_model_path: Path,
@@ -79,20 +102,7 @@ def _decode_basic_pitch_onnx(
 ) -> tuple[list[NoteEvent], MidiBackendType, str]:
     import onnxruntime as ort
 
-    available = ort.get_available_providers()
-    preferred = [
-        p
-        for p in (
-            "CUDAExecutionProvider",
-            "DmlExecutionProvider",
-            "CoreMLExecutionProvider",
-            "CPUExecutionProvider",
-        )
-        if p in available
-    ]
-    if not preferred:
-        preferred = ["CPUExecutionProvider"]
-
+    preferred = select_onnx_providers()
     session = ort.InferenceSession(str(onnx_model_path), providers=preferred)
     active_providers = session.get_providers()
     if "CUDAExecutionProvider" in active_providers:

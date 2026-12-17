@@ -3063,8 +3063,29 @@ a:focus-visible {
   gap: 8px;
 }
 
+.midi-job-actions-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn--danger-subtle {
+  color: var(--status-err-text);
+  border-color: var(--status-err-border);
+  background-color: var(--status-err-bg);
+}
+
+.btn--danger-subtle:hover:not(:disabled) {
+  border-color: var(--status-err-text);
+}
+
 .midi-paused-panel {
   border-color: var(--pastel-tint-border);
+}
+
+.midi-cancelled-panel {
+  border-color: var(--border-hairline);
+  background-color: var(--bg-surface-card-soft);
 }
 
 .library-status-pill--paused {
@@ -3073,18 +3094,103 @@ a:focus-visible {
   border: 1px solid var(--badge-paused-border);
 }
 
-/* Header Profile & Settings Center + Bundle Import/Export */
-.header-profile-btn {
+/* Header Settings Button + Bundle Import/Export */
+.header-settings-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.header-profile-name {
-  max-width: 96px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mixer-toolbar--end {
+  justify-content: flex-end;
+}
+
+.separation-quality-bar {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.separation-quality-bar--modal {
+  margin-top: 0;
+  padding: 10px 18px 12px;
+  background-color: var(--bg-surface-card-soft);
+}
+
+.separation-quality-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.quality-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface-muted);
+}
+
+.quality-seg-btn {
+  height: 24px;
+  padding: 0 11px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.quality-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.quality-seg-btn--active {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.settings-credits-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.settings-credit-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface-card-soft);
+}
+
+.settings-credit-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.settings-credit-license {
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 .library-drawer-actions {
@@ -3283,4 +3389,35 @@ a:focus-visible {
     border-right: none;
     border-bottom: 1px solid var(--border-hairline);
   }
+}
+
+/* Instrument Presence Badges & Skipped Stem Override */
+.presence-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--pastel-tint-border);
+  background-color: var(--pastel-tint-bg);
+  color: var(--text-primary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.presence-pill--absent {
+  border-color: var(--border-hairline);
+  background-color: var(--bg-surface-muted);
+  color: var(--text-muted);
+}
+
+.midi-override-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface-card-soft);
 }

@@ -101,8 +101,8 @@ def test_m4_notes_alphatex_and_patch_reexport_flow(
     )
     assert multi_resp.status_code == 200
     pm_multi = pretty_midi.PrettyMIDI(io.BytesIO(multi_resp.content))
-    lead_inst = next(i for i in pm_multi.instruments if i.name == "Guitar 1 (Lead)")
-    rhythm_inst = next(i for i in pm_multi.instruments if i.name == "Guitar 2 (Rhythm)")
+    lead_inst = next(i for i in pm_multi.instruments if i.name == "First Guitar")
+    rhythm_inst = next(i for i in pm_multi.instruments if i.name == "Second Guitar")
     assert [n.pitch for n in lead_inst.notes] == [78]
     assert {n.pitch for n in rhythm_inst.notes} == {40, 47}
 
@@ -113,7 +113,7 @@ def test_m4_notes_alphatex_and_patch_reexport_flow(
     with zipfile.ZipFile(io.BytesIO(zip_resp.content), "r") as zf:
         multi_name = next(n for n in zf.namelist() if n.endswith("_all_multitrack.mid"))
         pm_zip = pretty_midi.PrettyMIDI(io.BytesIO(zf.read(multi_name)))
-        zip_lead = next(i for i in pm_zip.instruments if i.name == "Guitar 1 (Lead)")
+        zip_lead = next(i for i in pm_zip.instruments if i.name == "First Guitar")
         assert [n.pitch for n in zip_lead.notes] == [78]
 
     # 6. Validation & 404 checks

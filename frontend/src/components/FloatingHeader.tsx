@@ -6,10 +6,8 @@ import {
   Settings,
   Share2,
   SlidersHorizontal,
-  User,
 } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
-import { useSettings } from "../state/settingsStore";
 import type {
   SeparationResult,
   TrackAnalysisPatchRequest,
@@ -42,6 +40,7 @@ interface FloatingHeaderProps {
   onOpenLibrary: () => void;
   onOpenSettings: () => void;
   onExportBundle?: () => void;
+  canExportBundle?: boolean;
   bundleExporting?: boolean;
   onUpdateAnalysis?: (payload: TrackAnalysisPatchRequest) => Promise<void>;
   libraryCount: number;
@@ -70,6 +69,7 @@ export function FloatingHeader({
   onOpenLibrary,
   onOpenSettings,
   onExportBundle,
+  canExportBundle = false,
   bundleExporting = false,
   onUpdateAnalysis,
   libraryCount,
@@ -78,7 +78,6 @@ export function FloatingHeader({
   studioMode = false,
 }: FloatingHeaderProps) {
   const { messages } = useI18n();
-  const { settings } = useSettings();
   const [imgFailed, setImgFailed] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [bpmInput, setBpmInput] = useState("120");
@@ -384,8 +383,12 @@ export function FloatingHeader({
             <button
               type="button"
               className="btn"
-              disabled={bundleExporting}
-              title={messages.bundle.exportTooltip}
+              disabled={bundleExporting || !canExportBundle}
+              title={
+                !canExportBundle
+                  ? messages.bundle.exportDisabledTooltip
+                  : messages.bundle.exportTooltip
+              }
               onClick={onExportBundle}
             >
               <Share2 size={13} strokeWidth={1.5} />
@@ -410,19 +413,12 @@ export function FloatingHeader({
 
           <button
             type="button"
-            className="btn header-profile-btn"
-            aria-label={messages.header.profileSettings}
-            title={messages.header.profileSettings}
+            className="btn header-settings-btn"
+            aria-label={messages.settings.title}
+            title={messages.settings.title}
             onClick={onOpenSettings}
           >
-            <User size={13} strokeWidth={1.5} />
-            {settings.displayName.trim() ? (
-              <span className="header-profile-name">
-                {settings.displayName.trim()}
-              </span>
-            ) : (
-              <Settings size={13} strokeWidth={1.5} />
-            )}
+            <Settings size={15} strokeWidth={1.5} />
           </button>
         </div>
       </div>

@@ -53,10 +53,10 @@
 
 | 플랫폼 | 설치 파일 | 하드웨어 가속 | 다운로드 |
 | --- | --- | --- | --- |
-| **macOS** (Apple Silicon `arm64`) | `.dmg` | PyTorch **MPS** + ONNX Runtime CoreML/CPU | [macOS (.dmg) 다운로드](https://github.com/zxlxn/lamina/releases/latest) |
+| **macOS** (Apple Silicon `arm64`) | `.dmg` | PyTorch **MPS** + ONNX Runtime CPU | [macOS (.dmg) 다운로드](https://github.com/zxlxn/lamina/releases/latest) |
 | **Windows** (64-bit `x64`) | `.exe` / `.msi` | PyTorch **CUDA (`cu124`)** (`nvidia-smi` 자동 감지) 또는 CPU | [Windows (.exe) 다운로드](https://github.com/zxlxn/lamina/releases/latest) |
 
-- **수동 Python 설정 제로**: 데스크톱 앱을 처음 실행하면 내장 Tauri v2 부트스트랩이 [`uv`](https://github.com/astral-sh/uv)를 자동 확보해 Python 3.11, OS/GPU 맞춤형 PyTorch(MPS/CUDA/CPU), 오디오·악보 패키지 및 `nmp.onnx` 모델을 실시간 진행 바와 함께 설치합니다. 이후 실행부터는 `env_stamp.json` 검증으로 **1~2초** 만에 스튜디오가 열립니다.
+- **수동 Python 설정 제로**: 데스크톱 앱을 처음 실행하면 내장 Tauri v2 부트스트랩이 [`uv`](https://github.com/astral-sh/uv)를 자동 확보해 Python 3.11, OS/GPU 맞춤형 PyTorch(MPS/CUDA/CPU), 오디오·악보 패키지 및 `nmp.onnx` 모델을 실시간 진행 바와 함께 설치합니다. 이후 실행부터는 `env_stamp.json` 검증으로 **1~2초** 만에 스튜디오가 열리며, 앱 업데이트 시에도 기존 ~2GB `torch`/`torchaudio` 패키지를 재설치하지 않고 증분 동기화합니다.
 - **선택적 인앱 업데이트 알림**: 작업 중인 스튜디오를 강제 종료하지 않고 백그라운드에서 새 버전을 확인한 뒤, 우측 상단 알림 배너(`업데이트` / `나중에`)로 원할 때만 업데이트합니다.
 - **미서명 앱 첫 실행 안내**: macOS에서 Gatekeeper 경고가 뜨면 `xattr -cr /Applications/Lamina.app` 실행(또는 우클릭 → **열기**)으로 허용하고, Windows SmartScreen에서는 **추가 정보 → 실행**을 선택하세요.
 
@@ -67,18 +67,18 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>1. 6스템 음원 분리 &amp; 지연 없는 믹서</strong><br />
-      Demucs <code>htdemucs_6s</code> 저메모리 세그먼트 추론(MPS/CUDA/CPU 및 RoFormer 옵션)으로 <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, <code>Other</code>를 분리하고 BPM·Key를 자동 분석합니다. 업로드 직후 3초 내 원곡을 먼저 재생하다가 분리가 끝나면 재생 위치를 유지한 채 6채널 믹서(볼륨 <code>0~150%</code>, Mute/Solo, 보컬·기타 제거 프리셋, 320kbps MP3/WAV MR 저장)로 전환됩니다.
+      <strong>1. 고품질 6스템 음원 분리 &amp; 지연 없는 믹서</strong><br />
+      기기별 자동 최적화 기본값(Apple MPS / NVIDIA CUDA에서는 고품질 <code>BS-RoFormer-SW</code>, CPU 환경에서는 표준 <code>HTDemucs 6s</code>)으로 <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, <code>Other</code>를 분리하고 2단계 BPM·비트 그리드·Key 분석(헤더 팝오버 수동 보정 지원)을 수행합니다. 업로드 직후 원곡을 먼저 재생하다가 6채널 믹서(Mute/Solo, 320kbps MP3/WAV MR 저장)로 매끄럽게 전환됩니다.
     </td>
     <td width="50%" valign="top">
-      <strong>2. Dettato HD 채보 &amp; 퍼스트/세컨 기타 분할</strong><br />
-      <code>kobimusic/dettato</code> Stage 1 <code>transcriber</code> + Stage 2 <code>evidence</code>를 30초 청크(<code>-48 dBFS</code> 무음 스킵, <code>torch.inference_mode()</code>, 빠른 Basic Pitch ONNX/DSP 폴백)로 실행합니다. <code>80 Hz–3.5 kHz</code> 기타 디-디스토션 필터와 <code>40 ms</code> 서스테인 병합 후, 스테레오 L/C/R 패닝·화음 vs 리드·5프렛 충돌 기준으로 <code>guitar_lead</code> / <code>guitar_rhythm</code>을 정밀 분할합니다.
+      <strong>2. Dettato × Basic Pitch 기타 앙상블 &amp; 퍼스트/세컨드 역할 분리</strong><br />
+      <code>kobimusic/dettato</code> 30초 청크 추론과 내장 <code>Basic Pitch</code>(<code>nmp.onnx</code>) 교차 검증을 결합해 디스토션 유령 배음(<code>+12/+19/+24</code>)을 억제하고 파워코드를 보존합니다. 스테레오 L/R 크로마·온셋 일치율 검사로 더블트래킹 단일 기타 오판을 차단하며, 2대 기타 곡에서는 코드·리듬을 <code>세컨드 기타</code>로, 단음 솔로를 <code>퍼스트 기타</code>로 배정합니다.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>3. 인터랙티브 악보/타브 &amp; 캔버스 피아노롤</strong><br />
-      순수 Python Viterbi DP 지판 운지 최적화(6현 기타 / 4현 베이스)를 적용한 <code>alphaTab</code> 악보·타브를 음표 단위 커서로 추적합니다. Retina HTML5 Canvas 피아노롤에서 다중 삭제, 반음 이동, 리드/리듬 트랙 이동, <code>smplr</code> 자동 볼륨 매칭 미리듣기, 원자적 <code>PATCH</code> 저장으로 <code>.mid</code>와 DAW <code>.zip</code> 팩을 즉시 갱신합니다.
+      <strong>3. 인터랙티브 타브/피아노롤 &amp; 일시정지·중단 제어</strong><br />
+      Viterbi DP 운지 최적화(Standard / Eb / Drop D 자동 튜닝 감지)가 적용된 <code>alphaTab</code> 악보와 라이트·다크 테마 연동 Canvas 피아노롤을 제공합니다. 청크 체크포인트 기반 <strong>일시정지 / 이어하기</strong>, 즉시 <strong>중단</strong>, 편집 후 <code>.mid</code> 및 DAW <code>.zip</code> 패키지 원자적 재생성을 지원합니다.
     </td>
     <td width="50%" valign="top">
       <strong>4. 곡 검색 · 공식 앨범 커버 · LRCLIB 싱크 가사</strong><br />
@@ -87,12 +87,12 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>5. 0.5초 보관함 복원 &amp; 단일 활성 작업 큐</strong><br />
-      상단 헤더의 독립 <code>보관함</code> 드로어에서 완료된 곡의 스템·MIDI·커버·가사를 SHA-256 캐시로 0.5초 만에 다시 엽니다. 격리 워커 큐(<code>MAX_CONCURRENT_JOBS = 1</code>)가 FIFO 자동 대기열, 청크 실측 ETA 카운트다운, <strong>우선 실행</strong>(안전 선점 후 자동 재개), <strong>취소</strong> 제어를 제공합니다.
+      <strong>5. 0.5초 보관함 &amp; <code>.lamina</code> 공유 번들</strong><br />
+      보관함 드로어에서 완료된 곡을 0.5초 만에 다시 열고, 분리된 스템·편집된 MIDI·보정 BPM/Key·가사·커버가 담긴 <code>.lamina</code> 공유 파일(Opus 192k / MP3 320k)을 내보내 재분석 없이 바로 열 수 있습니다. <code>MAX_CONCURRENT_JOBS = 1</code> 큐에서 ETA 카운트다운과 우선 실행을 제공합니다.
     </td>
     <td width="50%" valign="top">
-      <strong>6. 네이티브 데스크톱 앱 &amp; 선택적 자동 업데이트</strong><br />
-      Tauri v2 셸이 모든 쓰기 경로를 OS <code>app_data_dir</code>로 격리하고 동적 로컬 포트에 FastAPI를 실행하며, 앱 종료 시 프로세스 그룹/트리를 깔끔하게 정리합니다. <strong>KO / JA / EN</strong> 다국어 Liquid Glass UI와 <code>tauri-plugin-updater</code> 기반 선택적 업데이트 알림을 제공합니다.
+      <strong>6. 네이티브 데스크톱 앱 &amp; 라이트·다크 테마</strong><br />
+      Tauri v2 셸이 모든 쓰기 경로를 OS <code>app_data_dir</code>로 격리하고 동적 로컬 포트에 FastAPI를 실행하며 종료 시 프로세스 트리를 깔끔하게 정리합니다. <strong>KO / JA / EN</strong> 다국어 UI, 라이트·다크·시스템 테마, 하드웨어·저장소 설정, 선택적 업데이트 알림을 제공합니다.
     </td>
   </tr>
 </table>
@@ -119,36 +119,36 @@
       3초 즉시 재생  |                                | 격리 Spawn 워커 큐
       원곡 스트리밍  |                                | (MAX_CONCURRENT_JOBS = 1)
       + 600px 커버   |                                v
-      + LRCLIB 가사  |                    6-Stem Demucs (htdemucs_6s + BPM / Key)
-                     |                    (저메모리 세그먼트 + MPS/gc 정리)
+      + LRCLIB 가사  |                    6-Stem 분리 (BS-RoFormer-SW / HTDemucs 6s)
+                     |                    -> 2단계 BPM · 비트 그리드 · Key & 블리드 판별
                      |                                |
                      |             +------------------+------------------+
                      |             |                                     |
                      |             v                                     v
                      |      6개 스템 WAV                      Dettato HD (30초 청크)
-                     |    (재생 위치 유지하며               + Basic Pitch ONNX / DSP
-                     |     6채널 믹서 전환)                + 기타 80Hz-3.5kHz 필터
-                     |                                     + 퍼스트/세컨 기타 분할
-                     |                                     + 드럼 대역 GM 변환
+                     |    (재생 위치 유지하며               × Basic Pitch ONNX 앙상블
+                     |     6채널 믹서 전환)                + 기타 75Hz-5.5kHz 필터
+                     |                                     + 3-Zone 퍼스트/세컨드 분리
+                     |                                     + 일시정지/이어하기 체크포인트
                      |                                                   |
                      +---------------------.      .----------------------'
                                            v      v
         +------------------+------------------+------------------+------------------+
-        | 6채널 WebAudio   | alphaTab 악보    | 캔버스 피아노롤  | LRCLIB 싱크 가사 |
-        | 믹서 & 320k MP3  | & Viterbi DP 타브| & smplr 악보음   | & 멀티트랙 .MID  |
+        | 6채널 WebAudio   | alphaTab 악보    | 캔버스 피아노롤  | .lamina 공유 파일|
+        | 믹서 & 320k MP3  | & Viterbi DP 타브| & smplr 악보음   | + 멀티트랙 .MID  |
         | 내보내기         | 뷰어             | 편집기           | + 6스템 DAW .ZIP |
         +------------------+------------------+------------------+------------------+
 ```
 
 | 계층 | 사용 기술 |
 | --- | --- |
-| **데스크톱 셸** | Tauri v2, Rust (`uv` 실시간 부트스트랩, `env_stamp.json`, `tauri-plugin-updater`, `tauri-plugin-process`) |
+| **데스크톱 셸** | Tauri v2, Rust (`uv` 증분 부트스트랩 + `torch` 핀 고정, `env_stamp.json`, `tauri-plugin-updater`, `tauri-plugin-process`) |
 | **백엔드 API** | FastAPI, Pydantic v2, Uvicorn (`--reload-exclude 'tmp/*'`) |
-| **작업 큐 · 캐시** | Python `multiprocessing` (`spawn`) 격리 워커, `MAX_CONCURRENT_JOBS = 1` FIFO 큐, SHA-256 디스크 캐시 |
-| **오디오 분리 · 분석** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), librosa, scipy, soundfile, ffmpeg/ffprobe |
-| **MIDI · 타브 엔진** | `dettato`, `onnxruntime` (CoreML / CPU), `pretty_midi`, Viterbi DP 운지 최적화 + AlphaTex 빌더 |
+| **작업 큐 · 캐시** | Python `multiprocessing` (`spawn`) 격리 워커, 일시정지 체크포인트 & 즉시 중단, `MAX_CONCURRENT_JOBS = 1` FIFO 큐, SHA-256 디스크 캐시 |
+| **오디오 분리 · 분석** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), `audio-separator` (`BS-RoFormer-SW`), librosa, scipy, soundfile, `static-ffmpeg` |
+| **MIDI · 타브 엔진** | `dettato`, `onnxruntime` (CUDA / DirectML / CPU), `pretty_midi`, Viterbi DP 운지 최적화 + AlphaTex 빌더 |
 | **검색 · 가사 연동** | Apple iTunes Search/Lookup API, `ytmusicapi`, `yt-dlp`, `lrclib.net` |
-| **프론트엔드 스튜디오** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas |
+| **프론트엔드 스튜디오** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas, 라이트/다크 슬레이트 테마 |
 
 ---
 
@@ -268,11 +268,12 @@ lamina/
 | 분류 | 엔드포인트 |
 | --- | --- |
 | **업로드** | `POST /api/uploads` (고속 헤더 프로브 + SHA-256 캐시 중복 제거) |
-| **작업 큐 제어** | `POST /api/jobs` · `GET /api/jobs` · `GET /api/jobs/{job_id}` · `POST /api/jobs/{job_id}/cancel` · `POST /api/jobs/{job_id}/prioritize` |
-| **오디오 · 믹스다운** | `GET /api/audio/{sha256}/original` · `GET /api/audio/{sha256}/stems/{track}` · `GET /api/audio/{sha256}/download/{track}` · `POST /api/audio/{sha256}/export-mix` |
+| **작업 큐 제어** | `POST /api/jobs` · `GET /api/jobs` · `GET /api/jobs/{job_id}` · `POST /api/jobs/{job_id}/pause` · `POST /api/jobs/{job_id}/resume` · `POST /api/jobs/{job_id}/cancel` · `POST /api/jobs/{job_id}/prioritize` |
+| **오디오 · 믹스다운** | `GET /api/audio/{sha256}/original` · `GET /api/audio/{sha256}/stems/{track}` · `GET /api/audio/{sha256}/download/{track}` · `POST /api/audio/{sha256}/export-mix` · `PATCH /api/tracks/{sha256}/analysis` |
 | **MIDI · 악보 · DAW 팩** | `GET /api/midi/{job_id}/notes` · `PATCH /api/midi/{job_id}/notes` · `GET /api/midi/{job_id}/alphatex` · `GET /api/midi/{sha256}/download/all-multitrack` · `GET /api/midi/{sha256}/export-daw-pack` |
 | **검색 · 커버 · 가사** | `GET /api/catalog/suggestions` · `GET /api/catalog/search` · `GET /api/catalog/album/{id}` · `GET /api/catalog/artist/{id}` · `POST /api/catalog/import` · `GET /api/catalog/enrichment/{sha256}` |
-| **보관함** | `GET /api/library` (실시간 진행률·ETA·대기 순위 포함) · `POST /api/library/{sha256}/open` · `DELETE /api/library/{sha256}` |
+| **보관함 · 공유 번들** | `GET /api/library` · `POST /api/library/{sha256}/open` · `DELETE /api/library/{sha256}` · `GET /api/library/{sha256}/export-bundle` · `POST /api/library/import-bundle` |
+| **시스템 · 캐시** | `GET /api/system/hardware` · `PATCH /api/system/settings` · `POST /api/system/cache/clear` |
 
 </details>
 
@@ -301,7 +302,7 @@ lamina/
 
 - **Tauri v2** (MIT / Apache-2.0) &amp; **uv** (`astral-sh/uv`, MIT / Apache-2.0)
 - **PyTorch &amp; torchaudio** (BSD-3-Clause)
-- **Demucs** (`htdemucs_6s`, MIT)
+- **BS-RoFormer-SW** (`audio-separator`, MIT) &amp; **Demucs** (`htdemucs_6s`, MIT)
 - **Dettato** (`kobimusic/dettato`, Apache-2.0)
 - **Spotify Basic Pitch** (`nmp.onnx`, Apache-2.0) &amp; **ONNX Runtime** (MIT)
 - **alphaTab** (`@coderline/alphatab`, MPL-2.0)

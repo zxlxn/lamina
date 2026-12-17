@@ -3,7 +3,8 @@ from __future__ import annotations
 from bisect import bisect_left
 from typing import Literal
 
-from app.schemas import MidiTrackName, QuantizeGrid
+from app.schemas import GuitarTone, MidiTrackName, QuantizeGrid
+from app.services.midi.guitar_preprocess import suppress_guitar_overtone_ghosts
 from app.services.midi.types import CleaningStats, NoteEvent
 
 _PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -140,21 +141,38 @@ def clean_notes(
     track_name: MidiTrackName | None = None,
     beat_times: list[float] | None = None,
     downbeat_offset: float = 0.0,
+    guitar_tone: GuitarTone | None = None,
 ) -> tuple[list[NoteEvent], CleaningStats]:
-    """Apply ghost-note filtering, beat-grid quantization, and key-scale snapping."""
+    """Apply tone-aware ghost filtering, overtone suppression, beat-grid quantization, and key snapping."""
     raw_count = len(notes)
     removed_ghosts = 0
     quantized_count = 0
     snapped_count = 0
 
-    working: list[NoteEvent] = []
+    working_input = list(notes)
+    is_guitar_track = track_name in ("guitar", "guitar_lead", "guitar_rhythm")
+    if is_guitar_track and guitar_tone is not None:
+        working_input, removed_harmonics = suppress_guitar_overtone_ghosts(
+            working_input, tone=guitar_tone
+        )
+        removed_ghosts += removed_harmonics
+
     min_dur_sec = max(0.0, ghost_note_min_ms / 1000.0)
-    for note in notes:
+    vel_thresh = 18
+    if is_guitar_track and guitar_tone == "distorted_electric":
+        vel_thresh = 24
+        min_dur_sec = max(min_dur_sec, 0.055)
+    elif is_guitar_track and guitar_tone == "clean_acoustic":
+        vel_thresh = 12
+        min_dur_sec = min(min_dur_sec, 0.035)
+
+    working: list[NoteEvent] = []
+    for note in working_input:
         dur = note.end - note.start
         if dur <= 0.0:
             removed_ghosts += 1
             continue
-        if ghost_note_cut and (dur < min_dur_sec or note.velocity < 18):
+        if ghost_note_cut and (dur < min_dur_sec or note.velocity < vel_thresh):
             removed_ghosts += 1
             continue
         working.append(

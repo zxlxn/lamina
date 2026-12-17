@@ -14,8 +14,8 @@ from app.services.midi.types import NoteEvent
 
 GM_PROGRAMS: dict[MidiTrackName, tuple[int, bool, str]] = {
     "vocals": (52, False, "Vocals"),
-    "guitar_lead": (29, False, "Guitar 1 (Lead)"),
-    "guitar_rhythm": (27, False, "Guitar 2 (Rhythm)"),
+    "guitar_lead": (29, False, "First Guitar"),
+    "guitar_rhythm": (27, False, "Second Guitar"),
     "guitar": (27, False, "Guitar"),
     "bass": (33, False, "Bass"),
     "piano": (0, False, "Piano"),

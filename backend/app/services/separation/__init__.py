@@ -17,6 +17,10 @@ def get_separation_engine(engine_id: SeparationEngineId) -> SeparationEngine:
         from app.services.separation.htdemucs_engine import Htdemucs6sEngine
 
         return Htdemucs6sEngine()
+    if engine_id == "bs_roformer_sw":
+        from app.services.separation.bs_roformer_sw_engine import BsRoformerSwEngine
+
+        return BsRoformerSwEngine()
     if engine_id == "roformer_hybrid":
         from app.services.separation.roformer_engine import RoformerHybridEngine
 
@@ -25,10 +29,15 @@ def get_separation_engine(engine_id: SeparationEngineId) -> SeparationEngine:
 
 
 def list_engines() -> list[EngineInfo]:
+    from app.services.separation.bs_roformer_sw_engine import BsRoformerSwEngine
     from app.services.separation.htdemucs_engine import Htdemucs6sEngine
     from app.services.separation.roformer_engine import RoformerHybridEngine
 
-    engines: list[SeparationEngine] = [Htdemucs6sEngine(), RoformerHybridEngine()]
+    engines: list[SeparationEngine] = [
+        Htdemucs6sEngine(),
+        BsRoformerSwEngine(),
+        RoformerHybridEngine(),
+    ]
     infos: list[EngineInfo] = []
     for engine in engines:
         available = engine.is_available()

@@ -9,7 +9,11 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from app.config import resolve_ffmpeg_bin, resolve_ffprobe_bin
+from app.config import (
+    resolve_default_separation_engine,
+    resolve_ffmpeg_bin,
+    resolve_ffprobe_bin,
+)
 from app.schemas import MidiCleanOptions, STEM_NAMES, SeparationEngineId
 from app.services.audio_metadata import probe_audio_metadata
 from app.services.cache import CacheManager
@@ -94,6 +98,9 @@ def run_isolated_task(
                     )
                 )
             elif job_type == "separate_stems":
+                from app.services.instrument_detector import (
+                    analyze_instrument_presence,
+                )
                 from app.services.music_analysis import (
                     analyze_bpm_and_key,
                     refine_music_analysis_from_stems,
@@ -103,7 +110,9 @@ def run_isolated_task(
                     split_stereo_guitar_audio,
                 )
 
-                engine_id: SeparationEngineId = options.get("engine", "htdemucs_6s")
+                engine_id: SeparationEngineId = (
+                    options.get("engine") or resolve_default_separation_engine()
+                )
                 src_path = Path(audio_path)
 
                 event_queue.put(
@@ -158,6 +167,12 @@ def run_isolated_task(
                 stem_paths = engine.separate(**sep_kwargs)
                 cleanup_worker_memory()
 
+                # Detect stem presence (vocal/piano bleed filter) & guitar count (0/1/2)
+                instrument_presence = analyze_instrument_presence(
+                    stem_paths, ffmpeg_bin=ffmpeg_bin
+                )
+                cleanup_worker_memory()
+
                 # Stage-2 stem-based BPM/beat-grid & tuning-aware key refinement
                 try:
                     refined = refine_music_analysis_from_stems(
@@ -169,15 +184,20 @@ def run_isolated_task(
                     pass
                 cleanup_worker_memory()
 
-                # Stereo Guitar 1 / Guitar 2 audio separation (soft Wiener mask)
+                # 3-Zone Stereo Guitar 1 / Guitar 2 separation (skipped automatically if guitar_count < 2)
                 guitar_stems: dict[str, str] = {}
                 guitar_peaks: dict[str, list[float]] = {}
+                guitar_lead_side = "left"
+                guitar_center_solo_ratio = 0.0
                 try:
                     g_split = split_stereo_guitar_audio(
                         stem_paths["guitar"],
                         stems_dir,
                         ffmpeg_bin=ffmpeg_bin,
+                        guitar_count=instrument_presence.guitar_count,
                     )
+                    guitar_lead_side = g_split.lead_side
+                    guitar_center_solo_ratio = g_split.center_solo_ratio
                     if (
                         g_split.is_stereo_split
                         and g_split.guitar_left_path is not None
@@ -228,9 +248,15 @@ def run_isolated_task(
                     "beat_times": music_info.beat_times,
                     "downbeat_offset": music_info.downbeat_offset,
                     "tuning_cents": music_info.tuning_cents,
+                    "instrument_presence": instrument_presence.model_dump(),
+                    "guitar_lead_side": guitar_lead_side,
+                    "guitar_center_solo_ratio": guitar_center_solo_ratio,
                     "stems": stem_urls,
                     "peaks": peaks,
                 }
+                if getattr(engine, "fallback_used", False):
+                    result["fallback_engine"] = "htdemucs_6s"
+                    result["fallback_reason"] = getattr(engine, "fallback_reason", None)
                 if guitar_stems:
                     result["guitar_stems"] = guitar_stems
                     result["guitar_peaks"] = guitar_peaks
@@ -269,6 +295,8 @@ def run_isolated_task(
                 key_label = str(sep_meta.get("key_label") or f"{key_tonic} {key_mode}")
                 beat_times = [float(b) for b in (sep_meta.get("beat_times") or [])]
                 downbeat_offset = float(sep_meta.get("downbeat_offset") or 0.0)
+                instrument_presence = sep_meta.get("instrument_presence")
+                guitar_lead_side = sep_meta.get("guitar_lead_side")
 
                 options_hash = compute_midi_options_hash(midi_opts)
                 midi_dir = cache.get_midi_dir(sha256, options_hash)
@@ -316,6 +344,7 @@ def run_isolated_task(
                     )
 
                 try:
+                    _emit_midi_progress(8.0, "loading_dettato_model")
                     result = run_midi_transcription_pipeline(
                         sha256=sha256,
                         stem_paths=stem_paths,
@@ -333,6 +362,8 @@ def run_isolated_task(
                         downbeat_offset=downbeat_offset,
                         checkpoint_path=checkpoint_path,
                         pause_flag_path=pause_flag_path,
+                        instrument_presence=instrument_presence,
+                        guitar_lead_side=guitar_lead_side,
                     )
                 except JobPausedException:
                     cleanup_worker_memory()

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from app.schemas import (
+    GuitarTone,
     MidiBackendType,
     MidiCleanOptions,
     MidiEngineInfo,
@@ -33,13 +34,16 @@ from app.services.midi.exporter import (
     write_notes_json,
     write_single_track_midi,
 )
+from app.services.midi.guitar_ensemble import ensemble_validate_guitar_notes
 from app.services.midi.guitar_preprocess import (
+    classify_guitar_tone,
     merge_sustain_notes,
     preprocess_guitar_audio,
+    suppress_guitar_overtone_ghosts,
 )
 from app.services.midi.multi_guitar_split import (
     _chord_density,
-    _enforce_fretboard_playability,
+    rebalance_guitar_roles,
     split_guitar_notes,
 )
 from app.services.midi.pitched_transcriber import transcribe_pitched
@@ -102,6 +106,33 @@ def _deserialize_notes(raw: list[dict[str, Any]]) -> list[NoteEvent]:
     ]
 
 
+def _dedup_cross_guitar_leakage(
+    lead_notes: list[NoteEvent],
+    rhythm_notes: list[NoteEvent],
+    window_s: float = 0.03,
+) -> tuple[list[NoteEvent], list[NoteEvent]]:
+    """Remove duplicate same-pitch bleed across lead/rhythm stereo channels."""
+    if not lead_notes or not rhythm_notes:
+        return lead_notes, rhythm_notes
+    drop_lead: set[int] = set()
+    drop_rhythm: set[int] = set()
+    for li, ln in enumerate(lead_notes):
+        for ri, rn in enumerate(rhythm_notes):
+            if ri in drop_rhythm:
+                continue
+            if ln.pitch != rn.pitch:
+                continue
+            if abs(ln.start - rn.start) <= window_s:
+                if rn.velocity > ln.velocity + 8:
+                    drop_lead.add(li)
+                    break
+                else:
+                    drop_rhythm.add(ri)
+    kept_lead = [n for idx, n in enumerate(lead_notes) if idx not in drop_lead]
+    kept_rhythm = [n for idx, n in enumerate(rhythm_notes) if idx not in drop_rhythm]
+    return kept_lead, kept_rhythm
+
+
 def run_midi_transcription_pipeline(
     sha256: str,
     stem_paths: dict[StemName, Path],
@@ -119,10 +150,24 @@ def run_midi_transcription_pipeline(
     downbeat_offset: float = 0.0,
     checkpoint_path: Path | None = None,
     pause_flag_path: Path | None = None,
+    instrument_presence: dict[str, Any] | None = None,
+    guitar_lead_side: str | None = None,
 ) -> dict[str, Any]:
-    """Transcribe all 6 stems (Dettato HD + stereo guitar split + beat-grid clean), supporting Pause/Resume checkpoints."""
+    """Transcribe active stems (Dettato HD + 3-Zone guitar split + tone/overtone clean), supporting checkpoints."""
     options_hash = compute_midi_options_hash(options)
     midi_dir.mkdir(parents=True, exist_ok=True)
+
+    forced_stems: set[str] = set(options.force_transcribe_stems or [])
+    skipped_from_presence: set[str] = set()
+    detected_guitar_count: int | None = None
+    if isinstance(instrument_presence, dict):
+        raw_skipped = instrument_presence.get("skipped_midi_stems") or []
+        skipped_from_presence = {str(s) for s in raw_skipped}
+        raw_gc = instrument_presence.get("guitar_count")
+        if raw_gc in (0, 1, 2):
+            detected_guitar_count = int(raw_gc)
+    effective_skip_stems = skipped_from_presence - forced_stems
+    detected_guitar_tone: GuitarTone | None = None
 
     def _should_pause() -> bool:
         return pause_flag_path is not None and pause_flag_path.exists()
@@ -167,8 +212,12 @@ def run_midi_transcription_pipeline(
 
     guitar_left_wav = stem_paths["guitar"].parent / "guitar_left.wav"
     guitar_right_wav = stem_paths["guitar"].parent / "guitar_right.wav"
-    has_stereo_guitar_split = (
+    should_split_guitar = (
         options.multi_guitar_split
+        and (detected_guitar_count is None or detected_guitar_count >= 2 or "guitar" in forced_stems)
+    )
+    has_stereo_guitar_split = (
+        should_split_guitar
         and guitar_left_wav.exists()
         and guitar_right_wav.exists()
     )
@@ -216,13 +265,16 @@ def run_midi_transcription_pipeline(
         stage_label: str,
         apply_guitar_pre: bool = False,
     ) -> tuple[list[NoteEvent], MidiBackendType, str]:
-        nonlocal inferred_done
+        nonlocal inferred_done, detected_guitar_tone
         preloaded_arr: tuple[Any, int] | None = None
-        if apply_guitar_pre and options.guitar_de_distortion:
-            if on_progress:
+        if apply_guitar_pre:
+            if on_progress and options.guitar_de_distortion:
                 on_progress(p_start, "preprocessing_guitar")
             y_g16 = load_mono_16k(audio_path, ffmpeg_bin=ffmpeg_bin)
-            y_g16 = preprocess_guitar_audio(y_g16, sr=DETTATO_SR)
+            if detected_guitar_tone is None:
+                detected_guitar_tone = classify_guitar_tone(y_g16, sr=DETTATO_SR)
+            if options.guitar_de_distortion:
+                y_g16 = preprocess_guitar_audio(y_g16, sr=DETTATO_SR)
             preloaded_arr = (y_g16, DETTATO_SR)
 
         in_prog = checkpoint.get("in_progress")
@@ -281,6 +333,27 @@ def run_midi_transcription_pipeline(
                 on_checkpoint=_on_chunk_checkpoint,
                 should_pause=_should_pause,
             )
+            if stem_for_bounds == "guitar" and notes:
+                ens_start = max(p_start, p_end - 2.0)
+                notes, ens_stats = ensemble_validate_guitar_notes(
+                    notes=notes,
+                    audio_path=audio_path,
+                    onnx_model_path=onnx_model_path,
+                    ffmpeg_bin=ffmpeg_bin,
+                    preloaded_audio=(y_arr, sr_val),
+                    should_pause=_should_pause,
+                    on_progress=on_progress,
+                    progress_range=(ens_start, p_end),
+                    timeout_seconds=25.0,
+                )
+                prev_ens = guitar_split_stats.get("ensemble")
+                if isinstance(prev_ens, dict):
+                    guitar_split_stats["ensemble"] = {
+                        k: int(prev_ens.get(k, 0)) + int(ens_stats.get(k, 0))
+                        for k in ("confirmed", "removed_ghosts", "kept_unconfirmed")
+                    }
+                else:
+                    guitar_split_stats["ensemble"] = ens_stats
             del y_arr
         else:
             if _should_pause():
@@ -296,15 +369,19 @@ def run_midi_transcription_pipeline(
                 detail = f"Fast other-stem pass | {detail}"
             elif dettato_load_error:
                 detail = f"{dettato_load_error} | {detail}"
+            if on_progress:
+                on_progress(p_end, stage_label)
 
         del preloaded_arr
         checkpoint["in_progress"] = None
+        if on_progress:
+            on_progress(p_end, stage_label)
         return notes, backend, detail
 
     try:
         if dettato_runner is not None:
             for stem, _ps, _pe, _st in pitched_steps:
-                if stem not in DETTATO_PRECISION_STEMS:
+                if stem not in DETTATO_PRECISION_STEMS or stem in effective_skip_stems:
                     continue
                 if stem == "guitar" and has_stereo_guitar_split:
                     for side_path in (guitar_left_wav, guitar_right_wav):
@@ -326,8 +403,11 @@ def run_midi_transcription_pipeline(
             if _should_pause():
                 raise JobPausedException(f"Transcription paused before {stem}")
 
+            if stem in effective_skip_stems:
+                continue
+
             # Skip stem if already completed in checkpoint
-            if stem == "guitar" and options.multi_guitar_split:
+            if stem == "guitar" and should_split_guitar:
                 if "guitar_lead" in completed_stems and "guitar_rhythm" in completed_stems:
                     continue
             elif stem in completed_stems:
@@ -383,24 +463,38 @@ def run_midi_transcription_pipeline(
                 for rn in right_notes:
                     rn.pan_score = 0.8
 
-                left_score = (
-                    (sum(n.pitch for n in left_notes) / len(left_notes))
-                    - 8.0 * _chord_density(left_notes)
-                    if left_notes
-                    else -999.0
-                )
-                right_score = (
-                    (sum(n.pitch for n in right_notes) / len(right_notes))
-                    - 8.0 * _chord_density(right_notes)
-                    if right_notes
-                    else -999.0
-                )
-                if right_score >= left_score:
+                if detected_guitar_tone is not None:
+                    left_notes, _ = suppress_guitar_overtone_ghosts(
+                        left_notes, tone=detected_guitar_tone
+                    )
+                    right_notes, _ = suppress_guitar_overtone_ghosts(
+                        right_notes, tone=detected_guitar_tone
+                    )
+
+                if guitar_lead_side == "left":
+                    lead_raw, rhythm_raw, lead_side = left_notes, right_notes, "left"
+                elif guitar_lead_side == "right":
                     lead_raw, rhythm_raw, lead_side = right_notes, left_notes, "right"
                 else:
-                    lead_raw, rhythm_raw, lead_side = left_notes, right_notes, "left"
+                    left_score = (
+                        (sum(n.pitch for n in left_notes) / len(left_notes))
+                        - 8.0 * _chord_density(left_notes)
+                        if left_notes
+                        else -999.0
+                    )
+                    right_score = (
+                        (sum(n.pitch for n in right_notes) / len(right_notes))
+                        - 8.0 * _chord_density(right_notes)
+                        if right_notes
+                        else -999.0
+                    )
+                    if right_score >= left_score:
+                        lead_raw, rhythm_raw, lead_side = right_notes, left_notes, "right"
+                    else:
+                        lead_raw, rhythm_raw, lead_side = left_notes, right_notes, "left"
 
-                lead_notes, rhythm_notes, collisions = _enforce_fretboard_playability(
+                lead_raw, rhythm_raw = _dedup_cross_guitar_leakage(lead_raw, rhythm_raw)
+                lead_notes, rhythm_notes, collisions = rebalance_guitar_roles(
                     lead_raw, rhythm_raw
                 )
                 raw_tracks["guitar_lead"] = lead_notes
@@ -409,9 +503,10 @@ def run_midi_transcription_pipeline(
                 completed_stems["guitar_lead"] = _serialize_notes(lead_notes)
                 completed_stems["guitar_rhythm"] = _serialize_notes(rhythm_notes)
                 guitar_split_stats = {
-                    "split_strategy": "stereo_audio_wiener",
+                    "split_strategy": "stereo_3zone_azimuth",
                     "lead_side": lead_side,
                     "collision_clusters": collisions,
+                    "guitar_tone": detected_guitar_tone or "clean_acoustic",
                 }
                 backends_used.append(r_back)
                 backend_details.append(f"guitar_right: {r_det}")
@@ -439,8 +534,12 @@ def run_midi_transcription_pipeline(
                 notes = merge_sustain_notes(
                     notes, max_gap_ms=options.sustain_merge_gap_ms
                 )
+            if stem == "guitar" and detected_guitar_tone is not None:
+                notes, _ = suppress_guitar_overtone_ghosts(
+                    notes, tone=detected_guitar_tone
+                )
 
-            if stem == "guitar" and options.multi_guitar_split:
+            if stem == "guitar" and should_split_guitar:
                 if on_progress:
                     on_progress(45.0, "splitting_multi_guitar")
                 lead_notes, rhythm_notes, guitar_split_stats = split_guitar_notes(
@@ -448,11 +547,17 @@ def run_midi_transcription_pipeline(
                     audio_path=stem_paths["guitar"],
                     ffmpeg_bin=ffmpeg_bin,
                 )
+                guitar_split_stats["guitar_tone"] = detected_guitar_tone or "clean_acoustic"
                 raw_tracks["guitar_lead"] = lead_notes
                 raw_tracks["guitar_rhythm"] = rhythm_notes
                 completed_stems["guitar_lead"] = _serialize_notes(lead_notes)
                 completed_stems["guitar_rhythm"] = _serialize_notes(rhythm_notes)
             else:
+                if stem == "guitar":
+                    guitar_split_stats = {
+                        "split_strategy": "single_guitar",
+                        "guitar_tone": detected_guitar_tone or "clean_acoustic",
+                    }
                 raw_tracks[stem] = notes
                 completed_stems[stem] = _serialize_notes(notes)
 
@@ -469,7 +574,7 @@ def run_midi_transcription_pipeline(
     if _should_pause():
         raise JobPausedException("Transcription paused before drums")
 
-    if "drums" not in completed_stems:
+    if "drums" not in completed_stems and "drums" not in effective_skip_stems:
         if on_progress:
             on_progress(82.0, "transcribing_drums")
         drum_notes = transcribe_drums(
@@ -480,15 +585,23 @@ def run_midi_transcription_pipeline(
         completed_stems["drums"] = _serialize_notes(drum_notes)
         checkpoint["completed_stems"] = completed_stems
         _save_checkpoint()
+        if on_progress:
+            on_progress(88.0, "transcribing_drums")
         cleanup_memory()
+
+    if _should_pause():
+        raise JobPausedException("Transcription paused before MIDI cleaning")
 
     if on_progress:
         on_progress(90.0, "cleaning_midi")
 
     cleaned_tracks: dict[MidiTrackName, list[NoteEvent]] = {}
     track_summaries: list[dict[str, Any]] = []
+    total_clean_tracks = max(1, len(raw_tracks))
 
-    for track_name, raw_notes in raw_tracks.items():
+    for track_idx, (track_name, raw_notes) in enumerate(raw_tracks.items()):
+        if _should_pause():
+            raise JobPausedException("Transcription paused during MIDI cleaning")
         is_drum = track_name == "drums"
         if is_drum:
             effective_key_snap = False
@@ -510,6 +623,11 @@ def run_midi_transcription_pipeline(
             track_name=track_name,
             beat_times=beat_times,
             downbeat_offset=downbeat_offset,
+            guitar_tone=(
+                detected_guitar_tone
+                if track_name in ("guitar", "guitar_lead", "guitar_rhythm")
+                else None
+            ),
         )
         cleaned_tracks[track_name] = cleaned
 
@@ -536,12 +654,20 @@ def run_midi_transcription_pipeline(
                 ),
             }
         )
+        if on_progress:
+            clean_pct = 90.0 + ((track_idx + 1) / total_clean_tracks) * 5.5
+            on_progress(round(clean_pct, 1), "cleaning_midi")
+
+    if _should_pause():
+        raise JobPausedException("Transcription paused before multitrack export")
 
     if on_progress:
         on_progress(96.0, "building_multitrack")
 
     multitrack_path = midi_dir / "all_multitrack.mid"
     write_multitrack_midi(cleaned_tracks, bpm=bpm, output_path=multitrack_path)
+    if on_progress:
+        on_progress(98.5, "building_multitrack")
 
     backend_priority: tuple[MidiBackendType, ...] = (
         "dettato_cuda",
@@ -575,6 +701,8 @@ def run_midi_transcription_pipeline(
         },
         output_path=notes_json_path,
     )
+    if on_progress:
+        on_progress(99.5, "building_multitrack")
 
     if checkpoint_path is not None and checkpoint_path.exists():
         checkpoint_path.unlink(missing_ok=True)
@@ -597,6 +725,8 @@ def run_midi_transcription_pipeline(
         "backend_detail": backend_details[0] if backend_details else "",
         "options": options.model_dump(),
         "guitar_split": guitar_split_stats,
+        "skipped_stems": sorted(effective_skip_stems),
+        "guitar_tone": detected_guitar_tone,
         "tracks": track_summaries,
         "multitrack_download_url": (
             f"/api/midi/{sha256}/download/all-multitrack?options_hash={options_hash}"

@@ -7,7 +7,6 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
-  User,
   X,
 } from "lucide-react";
 import {
@@ -20,13 +19,12 @@ import { useI18n } from "../i18n/I18nContext";
 import type { Locale } from "../i18n/types";
 import {
   useSettings,
-  type PrimaryInstrument,
   type ThemeMode,
 } from "../state/settingsStore";
 import type {
   BundleQuality,
   CpuThreadPreset,
-  GuitarTuningOption,
+  SeparationEngineId,
   SystemHardwareResponse,
 } from "../types/api";
 
@@ -37,7 +35,18 @@ interface SettingsModalProps {
   onCacheCleared?: () => void;
 }
 
-type SettingsTab = "profile" | "appearance" | "engine" | "storage" | "about";
+type SettingsTab = "appearance" | "engine" | "storage" | "about";
+
+const OPEN_SOURCE_CREDITS: Array<{ name: string; license: string }> = [
+  { name: "Demucs", license: "MIT" },
+  { name: "BS-RoFormer-SW", license: "MIT" },
+  { name: "Dettato", license: "Apache-2.0" },
+  { name: "Basic Pitch", license: "Apache-2.0" },
+  { name: "alphaTab", license: "MPL-2.0" },
+  { name: "smplr", license: "MIT" },
+  { name: "Tauri", license: "Apache-2.0 / MIT" },
+  { name: "FFmpeg", license: "LGPL / GPL" },
+];
 
 const LOCALE_OPTIONS: Array<{ id: Locale; label: string }> = [
   { id: "ko", label: "한국어 (KO)" },
@@ -53,7 +62,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const { locale, setLocale, messages, format } = useI18n();
   const { settings, updateSettings, resetSettings } = useSettings();
-  const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
+  const [activeTab, setActiveTab] = useState<SettingsTab>("appearance");
 
   const [hardware, setHardware] = useState<SystemHardwareResponse | null>(null);
   const [hwError, setHwError] = useState<string | null>(null);
@@ -96,14 +105,6 @@ export function SettingsModal({
   }, [open]);
 
   if (!open) return null;
-
-  const instrumentOptions: Array<{ id: PrimaryInstrument; label: string }> = [
-    { id: "guitar", label: messages.stems.guitar },
-    { id: "bass", label: messages.stems.bass },
-    { id: "drums", label: messages.stems.drums },
-    { id: "piano", label: messages.stems.piano },
-    { id: "vocals", label: messages.stems.vocals },
-  ];
 
   const handlePresetChange = async (preset: CpuThreadPreset) => {
     updateSettings({ cpuThreadPreset: preset });
@@ -175,9 +176,8 @@ export function SettingsModal({
   const navItems: Array<{
     id: SettingsTab;
     label: string;
-    icon: typeof User;
+    icon: typeof Palette;
   }> = [
-    { id: "profile", label: messages.settings.tabProfile, icon: User },
     { id: "appearance", label: messages.settings.tabAppearance, icon: Palette },
     { id: "engine", label: messages.settings.tabEngine, icon: Cpu },
     { id: "storage", label: messages.settings.tabStorage, icon: HardDrive },
@@ -229,109 +229,6 @@ export function SettingsModal({
           </nav>
 
           <div className="settings-panel">
-            {activeTab === "profile" && (
-              <>
-                <h3 className="settings-section-title">
-                  {messages.settings.tabProfile}
-                </h3>
-
-                <div className="settings-row">
-                  <label
-                    className="settings-label"
-                    htmlFor="settings-display-name"
-                  >
-                    {messages.settings.displayNameLabel}
-                  </label>
-                  <input
-                    id="settings-display-name"
-                    type="text"
-                    className="settings-text-input"
-                    maxLength={40}
-                    placeholder={messages.settings.displayNamePlaceholder}
-                    value={settings.displayName}
-                    onChange={(e) =>
-                      updateSettings({ displayName: e.target.value })
-                    }
-                  />
-                </div>
-
-                <div className="settings-row">
-                  <span className="settings-label">
-                    {messages.settings.primaryInstrumentLabel}
-                  </span>
-                  <div className="settings-seg-group">
-                    {instrumentOptions.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        className={`btn ${
-                          settings.primaryInstrument === opt.id
-                            ? "btn--active"
-                            : ""
-                        }`}
-                        onClick={() =>
-                          updateSettings({ primaryInstrument: opt.id })
-                        }
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="settings-row">
-                  <label
-                    className="settings-label"
-                    htmlFor="settings-default-tuning"
-                  >
-                    {messages.settings.defaultTuningLabel}
-                  </label>
-                  <select
-                    id="settings-default-tuning"
-                    className="select-control"
-                    value={settings.defaultGuitarTuning}
-                    onChange={(e) =>
-                      updateSettings({
-                        defaultGuitarTuning: e.target
-                          .value as GuitarTuningOption,
-                      })
-                    }
-                  >
-                    <option value="auto">
-                      {messages.settings.tuningAutoOption}
-                    </option>
-                    <option value="standard">
-                      {messages.score.tuningStandard}
-                    </option>
-                    <option value="eb_standard">
-                      {messages.score.tuningEb}
-                    </option>
-                    <option value="drop_d">{messages.score.tuningDropD}</option>
-                  </select>
-                </div>
-
-                <label className="settings-row--inline">
-                  <div>
-                    <div className="settings-label">
-                      {messages.settings.leftHandedLabel}
-                    </div>
-                    <div className="settings-desc">
-                      {messages.settings.leftHandedDesc}
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.leftHandedFretboard}
-                    onChange={(e) =>
-                      updateSettings({
-                        leftHandedFretboard: e.target.checked,
-                      })
-                    }
-                  />
-                </label>
-              </>
-            )}
-
             {activeTab === "appearance" && (
               <>
                 <h3 className="settings-section-title">
@@ -480,6 +377,47 @@ export function SettingsModal({
                   </div>
                 </div>
 
+                <div className="settings-row">
+                  <span className="settings-label">
+                    {messages.settings.separationEngineLabel}
+                  </span>
+                  <div className="settings-seg-group">
+                    {(
+                      [
+                        {
+                          id: "htdemucs_6s",
+                          label: messages.settings.separationEngineStandard,
+                        },
+                        {
+                          id: "bs_roformer_sw",
+                          label: messages.settings.separationEngineBsRoformer,
+                        },
+                      ] as Array<{ id: SeparationEngineId; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`btn ${
+                          settings.separationEngine === opt.id
+                            ? "btn--active"
+                            : ""
+                        }`}
+                        onClick={() =>
+                          updateSettings({
+                            separationEngine: opt.id,
+                            separationEngineCustomized: true,
+                          })
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="settings-desc">
+                    {messages.settings.separationEngineDesc}
+                  </span>
+                </div>
+
                 <label className="settings-row--inline">
                   <div>
                     <div className="settings-label">
@@ -587,6 +525,12 @@ export function SettingsModal({
                     className="btn"
                     onClick={() => {
                       resetSettings();
+                      if (hardware?.default_separation_engine) {
+                        updateSettings({
+                          separationEngine: hardware.default_separation_engine,
+                          separationEngineCustomized: false,
+                        });
+                      }
                       void patchSystemSettings("auto_75").then(setHardware).catch(() => {});
                     }}
                   >
@@ -638,6 +582,22 @@ export function SettingsModal({
                       ? messages.settings.checkingUpdates
                       : messages.settings.checkUpdatesBtn}
                   </button>
+                </div>
+
+                <div className="settings-row">
+                  <span className="settings-label">
+                    {messages.settings.creditsHeading}
+                  </span>
+                  <div className="settings-credits-list">
+                    {OPEN_SOURCE_CREDITS.map((item) => (
+                      <div key={item.name} className="settings-credit-item">
+                        <span className="settings-credit-name">{item.name}</span>
+                        <span className="settings-credit-license mono-num">
+                          {item.license}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </>
             )}

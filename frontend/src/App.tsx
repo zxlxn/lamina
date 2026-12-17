@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Music, Pause, Play, RefreshCw } from "lucide-react";
+import { Music, Pause, Play, RefreshCw, Square } from "lucide-react";
 import {
   cancelJob,
   createJob,
@@ -18,6 +18,7 @@ import {
   fetchLibrary,
   fetchMidiEngines,
   fetchMidiNotes,
+  fetchSystemHardware,
   fetchTrackEnrichment,
   getBundleExportUrl,
   getOriginalAudioUrl,
@@ -57,7 +58,7 @@ import {
   type BootstrapProgress,
 } from "./desktop/runtime";
 import { useI18n } from "./i18n/I18nContext";
-import { useSettings, type PrimaryInstrument } from "./state/settingsStore";
+import { useSettings } from "./state/settingsStore";
 import {
   STEM_NAMES,
   type AudioExportFormat,
@@ -150,20 +151,16 @@ function isMidiResult(
 
 export function App() {
   const { messages, format } = useI18n();
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
   const pickPreferredMidiTrack = useCallback(
-    (trackList: MidiTrackName[], pref: PrimaryInstrument): MidiTrackName | null => {
+    (trackList: MidiTrackName[]): MidiTrackName | null => {
       if (trackList.length === 0) return null;
-      if (pref === "guitar") {
-        if (trackList.includes("guitar_lead")) return "guitar_lead";
-        if (trackList.includes("guitar")) return "guitar";
-        if (trackList.includes("guitar_rhythm")) return "guitar_rhythm";
-      } else if (trackList.includes(pref)) {
-        return pref;
-      }
+      if (trackList.includes("guitar_lead")) return "guitar_lead";
+      if (trackList.includes("guitar")) return "guitar";
+      if (trackList.includes("guitar_rhythm")) return "guitar_rhythm";
       return trackList[0];
     },
     [],
@@ -193,8 +190,9 @@ export function App() {
   const [backendOffline, setBackendOffline] = useState(false);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [midiEngines, setMidiEngines] = useState<MidiEngineInfo[]>([]);
-  const [selectedEngine, setSelectedEngine] =
-    useState<SeparationEngineId>("htdemucs_6s");
+  const [selectedEngine, setSelectedEngine] = useState<SeparationEngineId>(
+    () => settings.separationEngine,
+  );
 
   const [libraryItems, setLibraryItems] = useState<LibraryTrackItem[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
@@ -209,6 +207,12 @@ export function App() {
 
   const [upload, setUpload] = useState<UploadResponse | null>(null);
   const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    if (!upload) {
+      setSelectedEngine(settings.separationEngine);
+    }
+  }, [settings.separationEngine, upload]);
   const [importingTrack, setImportingTrack] =
     useState<CatalogImportRequest | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -383,6 +387,21 @@ export function App() {
         // Health check surfaces backend availability
       });
 
+    fetchSystemHardware()
+      .then((hw) => {
+        if (!active) return;
+        if (
+          !settingsRef.current.separationEngineCustomized &&
+          hw.default_separation_engine
+        ) {
+          updateSettings({ separationEngine: hw.default_separation_engine });
+          setSelectedEngine(hw.default_separation_engine);
+        }
+      })
+      .catch(() => {
+        // Ignore if hardware endpoint unavailable during transient boot
+      });
+
     void refreshLibrary();
 
     if (settingsRef.current.cpuThreadPreset !== "auto_75") {
@@ -392,7 +411,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [desktopReady, refreshLibrary]);
+  }, [desktopReady, refreshLibrary, updateSettings]);
 
   useEffect(() => {
     setJobEtaSyncMs(Date.now());
@@ -602,13 +621,11 @@ export function App() {
     const finishedJobId = midiJob.job_id;
     setMidiResult(res);
     setCompletedMidiJobId(finishedJobId);
+    void refreshLibrary(true);
 
     const trackList = res.tracks.map((t) => t.track);
     if (trackList.length > 0 && !trackList.includes(activeMidiTrack)) {
-      const preferred = pickPreferredMidiTrack(
-        trackList,
-        settingsRef.current.primaryInstrument,
-      );
+      const preferred = pickPreferredMidiTrack(trackList);
       if (preferred) setActiveMidiTrack(preferred);
     }
 
@@ -895,10 +912,7 @@ export function App() {
           setMidiResult(opened.midi_result);
           setCompletedMidiJobId(opened.midi_job_id);
           const trackList = opened.midi_result.tracks.map((t) => t.track);
-          const preferred = pickPreferredMidiTrack(
-            trackList,
-            settingsRef.current.primaryInstrument,
-          );
+          const preferred = pickPreferredMidiTrack(trackList);
           if (preferred) {
             setActiveMidiTrack(preferred);
           }
@@ -1088,7 +1102,13 @@ export function App() {
     try {
       const updated = await cancelJob(jobId);
       setJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
-      setMidiJob((prev) => (prev && prev.job_id === jobId ? updated : prev));
+      setMidiJob((prev) => {
+        if (prev && prev.job_id === jobId) {
+          setMidiSubmitting(false);
+          return updated;
+        }
+        return prev;
+      });
       await refreshLibrary(true);
     } catch (err: unknown) {
       setUploadError(err instanceof Error ? err.message : String(err));
@@ -1256,6 +1276,17 @@ export function App() {
     [midiSynth],
   );
 
+  const handleSelectSeparationQuality = useCallback(
+    (engine: SeparationEngineId) => {
+      setSelectedEngine(engine);
+      updateSettings({
+        separationEngine: engine,
+        separationEngineCustomized: true,
+      });
+    },
+    [updateSettings],
+  );
+
   const handleUpdateTrack = useCallback(
     (stem: AudioTrackName, patch: Partial<TrackMixSetting>) => {
       setMixerError(null);
@@ -1263,22 +1294,6 @@ export function App() {
         ...prev,
         [stem]: { ...prev[stem], ...patch },
       }));
-    },
-    [],
-  );
-
-  const handleApplyPreset = useCallback(
-    (preset: "reset" | "no_vocal" | "no_guitar") => {
-      setMixerError(null);
-      const next = createDefaultTracks();
-      if (preset === "no_vocal") {
-        next.vocals.muted = true;
-      } else if (preset === "no_guitar") {
-        next.guitar.muted = true;
-        next.guitar_1.muted = true;
-        next.guitar_2.muted = true;
-      }
-      setTracks(next);
     },
     [],
   );
@@ -1473,6 +1488,25 @@ export function App() {
   const renderMidiPreparingState = () => {
     const activePrepJob = midiJob ?? (separation === null ? job : null);
     const activePrepEta = midiJob ? midiEtaText : separationEtaText;
+    const showRunningBar =
+      (activePrepJob &&
+        activePrepJob.status !== "failed" &&
+        activePrepJob.status !== "paused") ||
+      midiSubmitting;
+    const isCancelled =
+      midiJob?.status === "failed" && midiJob.stage === "cancelled";
+    const canGenerateNow =
+      !showRunningBar &&
+      midiJob?.status !== "paused" &&
+      !isCancelled &&
+      midiJob?.status !== "failed" &&
+      separation !== null;
+    const displayPct = Math.round(activePrepJob?.progress ?? 0);
+    const displayStage = activePrepJob
+      ? (messages.stages as Record<string, string>)[activePrepJob.stage] ??
+        activePrepJob.stage
+      : messages.stages.queued;
+
     return (
       <div className="surface-card surface-card--fill midi-empty-state">
         <div className="midi-empty-inner">
@@ -1480,7 +1514,11 @@ export function App() {
             <Music size={18} strokeWidth={1.5} />
           </div>
           <h3 className="midi-empty-title">
-            {messages.workspace.midiPreparingTitle}
+            {isCancelled
+              ? messages.midi.cancelledTitle
+              : canGenerateNow
+                ? messages.midi.notStartedTitle
+                : messages.workspace.midiPreparingTitle}
           </h3>
           <p className="midi-empty-hint">
             {messages.workspace.midiPreparingHint}
@@ -1492,15 +1530,26 @@ export function App() {
                 <span className="section-title" style={{ fontSize: "13px" }}>
                   {messages.midi.pausedTitle}
                 </span>
-                <button
-                  type="button"
-                  className="btn btn--primary btn--compact"
-                  disabled={busyLibraryJobId === midiJob.job_id}
-                  onClick={() => void handleResumeJob(midiJob.job_id)}
-                >
-                  <Play size={12} strokeWidth={1.5} />
-                  {messages.midi.resumeBtn}
-                </button>
+                <div className="midi-job-actions-inline">
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--compact"
+                    disabled={busyLibraryJobId === midiJob.job_id}
+                    onClick={() => void handleResumeJob(midiJob.job_id)}
+                  >
+                    <Play size={12} strokeWidth={1.5} />
+                    {messages.midi.resumeBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--compact btn--danger-subtle"
+                    disabled={busyLibraryJobId === midiJob.job_id}
+                    onClick={() => void handleCancelLibraryJob(midiJob.job_id)}
+                  >
+                    <Square size={10} strokeWidth={1.75} />
+                    {messages.midi.cancelBtn}
+                  </button>
+                </div>
               </div>
               <div className="progress-track">
                 <div
@@ -1515,53 +1564,86 @@ export function App() {
                   {(messages.stages as Record<string, string>)[midiJob.stage] ??
                     midiJob.stage}
                 </span>
-                <span className="mono-num">{midiJob.progress.toFixed(0)}%</span>
+                <span className="mono-num">{Math.round(midiJob.progress)}%</span>
               </div>
             </div>
           )}
 
-          {activePrepJob &&
-            activePrepJob.status !== "failed" &&
-            activePrepJob.status !== "paused" && (
+          {showRunningBar && (
             <div className="job-panel midi-empty-progress">
               <div className="progress-track">
                 <div
                   className="progress-fill"
                   style={{
-                    width: `${Math.min(100, Math.max(4, activePrepJob.progress))}%`,
+                    width: `${Math.min(100, Math.max(4, displayPct))}%`,
                   }}
                 />
               </div>
               <div className="landing-progress-foot">
-                <span>
-                  {(messages.stages as Record<string, string>)[
-                    activePrepJob.stage
-                  ] ?? activePrepJob.stage}
-                </span>
+                <span>{displayStage}</span>
                 <div className="midi-empty-eta-actions">
                   <span className="mono-num">
                     {activePrepEta ? `${activePrepEta} · ` : ""}
-                    {activePrepJob.progress.toFixed(0)}%
+                    {displayPct}%
                   </span>
                   {midiJob &&
                     (midiJob.status === "running" ||
                       midiJob.status === "queued") && (
-                      <button
-                        type="button"
-                        className="btn btn--compact"
-                        disabled={busyLibraryJobId === midiJob.job_id}
-                        onClick={() => void handlePauseJob(midiJob.job_id)}
-                      >
-                        <Pause size={11} strokeWidth={1.5} />
-                        {messages.midi.pauseBtn}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn--compact"
+                          disabled={busyLibraryJobId === midiJob.job_id}
+                          onClick={() => void handlePauseJob(midiJob.job_id)}
+                        >
+                          <Pause size={11} strokeWidth={1.5} />
+                          {messages.midi.pauseBtn}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--compact btn--danger-subtle"
+                          disabled={busyLibraryJobId === midiJob.job_id}
+                          onClick={() => void handleCancelLibraryJob(midiJob.job_id)}
+                        >
+                          <Square size={10} strokeWidth={1.75} />
+                          {messages.midi.cancelBtn}
+                        </button>
+                      </>
                     )}
                 </div>
               </div>
             </div>
           )}
 
-          {midiJob?.status === "failed" && (
+          {isCancelled && (
+            <div className="midi-job-actions-inline">
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={isMidiRunning || separation === null}
+                onClick={() => void handleRunMidi(true)}
+              >
+                <RefreshCw size={13} strokeWidth={1.5} />
+                {messages.workspace.retryMidiCta}
+              </button>
+            </div>
+          )}
+
+          {canGenerateNow && (
+            <div className="midi-job-actions-inline">
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={isMidiRunning}
+                onClick={() => void handleRunMidi(false)}
+              >
+                <Play size={13} strokeWidth={1.5} />
+                {messages.midi.startGenerateBtn}
+              </button>
+            </div>
+          )}
+
+          {midiJob?.status === "failed" && midiJob.stage !== "cancelled" && (
             <div
               className="alert-error"
               role="alert"
@@ -1638,6 +1720,9 @@ export function App() {
         onExportBundle={
           upload && separation ? () => void handleExportBundle() : undefined
         }
+        canExportBundle={Boolean(
+          upload && separation && midiResult && !isMidiRunning,
+        )}
         bundleExporting={bundleExporting}
         onUpdateAnalysis={handleUpdateAnalysis}
         libraryCount={libraryItems.length}
@@ -1681,6 +1766,8 @@ export function App() {
       <OpenTrackModal
         open={openTrackModalOpen}
         onClose={() => setOpenTrackModalOpen(false)}
+        separationEngine={selectedEngine}
+        onChangeSeparationEngine={handleSelectSeparationQuality}
         onUploadFile={handleUploadFile}
         onImportTrack={handleImportCatalogTrack}
       />
@@ -1694,6 +1781,8 @@ export function App() {
             uploadError={uploadError}
             backendOffline={backendOffline}
             job={job}
+            separationEngine={selectedEngine}
+            onChangeSeparationEngine={handleSelectSeparationQuality}
             onUploadFile={handleUploadFile}
             onImportTrack={handleImportCatalogTrack}
             onRetrySeparation={() => {}}
@@ -1725,7 +1814,6 @@ export function App() {
               bpm={separation?.bpm}
               keyLabel={separation?.key_label}
               onUpdateTrack={handleUpdateTrack}
-              onApplyPreset={handleApplyPreset}
               onExportMix={handleExportMix}
             />
 
@@ -1781,7 +1869,6 @@ export function App() {
                       durationSeconds={durationSeconds}
                       mixerEngine={mixerEngine}
                       onUpdateTrack={handleUpdateTrack}
-                      onApplyPreset={handleApplyPreset}
                       onExportMix={handleExportMix}
                       onSeek={handleSeek}
                     />
@@ -1818,6 +1905,9 @@ export function App() {
                         }
                       }}
                       hasSeparatedStems={separation !== null}
+                      skippedStems={
+                        separation?.instrument_presence?.skipped_midi_stems ?? []
+                      }
                       midiEngines={midiEngines}
                       options={midiOptions}
                       onChangeOptions={(patch) =>
@@ -1831,6 +1921,7 @@ export function App() {
                       onRunMidi={handleRunMidi}
                       onPauseMidi={handlePauseJob}
                       onResumeMidi={handleResumeJob}
+                      onCancelMidi={handleCancelLibraryJob}
                     />
                   </div>
                 )}

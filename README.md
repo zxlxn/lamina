@@ -53,10 +53,10 @@
 
 | Platform | Installer | Hardware Acceleration | Release |
 | --- | --- | --- | --- |
-| **macOS** (Apple Silicon `arm64`) | `.dmg` | PyTorch **MPS** + ONNX Runtime CoreML/CPU | [Download macOS (.dmg)](https://github.com/zxlxn/lamina/releases/latest) |
+| **macOS** (Apple Silicon `arm64`) | `.dmg` | PyTorch **MPS** + ONNX Runtime CPU | [Download macOS (.dmg)](https://github.com/zxlxn/lamina/releases/latest) |
 | **Windows** (64-bit `x64`) | `.exe` / `.msi` | PyTorch **CUDA (`cu124`)** (auto-detected via `nvidia-smi`) or CPU | [Download Windows (.exe)](https://github.com/zxlxn/lamina/releases/latest) |
 
-- **Zero Manual Python Setup**: On first launch, the Tauri v2 desktop app automatically acquires standalone [`uv`](https://github.com/astral-sh/uv), provisions Python 3.11, installs hardware-matched PyTorch and audio/score packages with a live progress bar, downloads `nmp.onnx`, and caches `env_stamp.json` so every subsequent launch starts in **1–2 seconds**.
+- **Zero Manual Python Setup**: On first launch, the Tauri v2 desktop app automatically acquires standalone [`uv`](https://github.com/astral-sh/uv), provisions Python 3.11, installs hardware-matched PyTorch and audio/score packages with a live progress bar, downloads `nmp.onnx`, and caches `env_stamp.json` so subsequent launches start in **1–2 seconds**. App updates preserve existing ~2 GB `torch`/`torchaudio` wheels via pinned constraints.
 - **Selective In-App Updater**: Checks GitHub Releases quietly in the background and shows a non-intrusive notification bar (`Update` / `Later`) without interrupting active studio sessions.
 - **First-Run OS Tip (Unsigned Builds)**: On macOS, if Gatekeeper blocks opening, run `xattr -cr /Applications/Lamina.app` (or right-click → **Open**). On Windows SmartScreen, click **More info → Run anyway**.
 
@@ -68,17 +68,17 @@
   <tr>
     <td width="50%" valign="top">
       <strong>1. 6-Stem Separation &amp; Zero-Wait Mixer</strong><br />
-      Separates <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, and <code>Other</code> using Demucs <code>htdemucs_6s</code> (low-memory segmented MPS/CUDA/CPU inference + RoFormer option) and detects BPM/Key. Plays original audio within seconds and hot-swaps seamlessly to the 6-channel WebAudio mixer with <code>0–150%</code> faders, Mute/Solo, <code>No Vocals</code>/<code>No Guitar</code> presets, and 320 kbps MP3/WAV export.
+      Separates <code>Vocals</code>, <code>Drums</code>, <code>Bass</code>, <code>Guitar</code>, <code>Piano</code>, and <code>Other</code> with hardware-adaptive defaults (<code>BS-RoFormer-SW</code> high-quality mode on Apple MPS / NVIDIA CUDA, <code>HTDemucs 6s</code> standard mode on CPU) and automatic two-stage BPM / Beat Grid / Key analysis (with manual popover adjustment). Plays original audio immediately and hot-swaps seamlessly to the 6-channel WebAudio mixer with <code>0–150%</code> faders, Mute/Solo, and 320 kbps MP3/WAV export.
     </td>
     <td width="50%" valign="top">
-      <strong>2. Dettato HD &amp; Twin Guitar Split</strong><br />
-      Runs <code>kobimusic/dettato</code> Stage 1 <code>transcriber</code> + Stage 2 <code>evidence</code> across 30s chunks (<code>-48 dBFS</code> silence skip, <code>torch.inference_mode()</code>, fast Basic Pitch ONNX/DSP fallback). Pre-filters guitar stems (<code>80 Hz–3.5 kHz</code>), merges sustain splits (<code>&lt;= 40 ms</code>), and separates <code>guitar_lead</code> / <code>guitar_rhythm</code> via stereo L/C/R panning, chord-vs-melody heuristics, and 5-fret collision resolution.
+      <strong>2. Dettato × Basic Pitch Guitar Ensemble &amp; First/Second Split</strong><br />
+      Combines <code>kobimusic/dettato</code> 30s chunked inference with <code>Basic Pitch</code> (<code>nmp.onnx</code>) cross-validation to suppress distortion overtone ghosts (<code>+12/+19/+24</code>) while preserving power chords. Uses spectral bleed filtering plus L/R chroma &amp; onset agreement to prevent double-tracked single guitars from splitting, and assigns chords/rhythm to <code>Second Guitar</code> and solos to <code>First Guitar</code> via 3-Zone azimuth decomposition.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>3. Interactive Score/Tab &amp; Canvas Piano Roll</strong><br />
-      Renders beat-interpolated <code>alphaTab</code> notation and tablature using a pure-Python Viterbi DP fretboard optimizer (6-string guitar / 4-string bass). Edit notes directly in a Retina HTML5 Canvas piano roll (multi-select delete, transpose, lead/rhythm transfer, undo) with RMS-matched <code>smplr</code> auditioning and atomic <code>PATCH</code> regeneration of <code>.mid</code> and DAW <code>.zip</code> packs.
+      <strong>3. Interactive Score/Tab, Piano Roll &amp; Pause/Cancel Control</strong><br />
+      Renders beat-aligned <code>alphaTab</code> tablature with a Viterbi DP fretboard optimizer (auto-detecting Standard / Eb / Drop D tuning) and Light / Dark theme synchronization. Supports multi-select editing in Canvas Piano Roll, <code>smplr</code> auditioning, chunk-checkpointed <strong>Pause / Resume</strong>, instant worker termination on <strong>Stop</strong>, and atomic <code>.mid</code> / DAW <code>.zip</code> exports.
     </td>
     <td width="50%" valign="top">
       <strong>4. Catalog Search, Artwork &amp; LRCLIB Lyrics</strong><br />
@@ -87,12 +87,12 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>5. Instant Library &amp; Single-Active Queue</strong><br />
-      Reopens cached stems, MIDI, <code>notes.json</code>, covers, and lyrics in ~0.5s via the slide-over Library drawer. Enforces <code>MAX_CONCURRENT_JOBS = 1</code> in an isolated <code>spawn</code> FIFO queue with live per-track progress, chunk-calibrated ETA countdown, safe <strong>Run now</strong> preemption, and <strong>Cancel</strong> control.
+      <strong>5. Instant Library &amp; <code>.lamina</code> Share Bundles</strong><br />
+      Reopens cached stems, MIDI, <code>notes.json</code>, covers, and lyrics in ~0.5s via the slide-over Library drawer and exports/imports self-contained <code>.lamina</code> ZIP bundles (Opus 192k or MP3 320k + edited MIDI + analysis) for instant playback without re-analyzing. Enforces <code>MAX_CONCURRENT_JOBS = 1</code> FIFO queuing with ETA countdown and <strong>Run now</strong> preemption.
     </td>
     <td width="50%" valign="top">
-      <strong>6. Native Desktop App &amp; Selective Auto-Updater</strong><br />
-      Lightweight Tauri v2 shell isolates all writable data inside the OS <code>app_data_dir</code>, spawns FastAPI on an ephemeral localhost port, cleans up child process trees cleanly on exit, ships trilingual <strong>KO / JA / EN</strong> Liquid Glass UI, and offers optional one-click updates via <code>tauri-plugin-updater</code>.
+      <strong>6. Native Desktop App &amp; Light / Dark Slate UI</strong><br />
+      Tauri v2 shell isolates all writable data inside OS <code>app_data_dir</code>, spawns FastAPI on an ephemeral port, cleans up child process trees on exit, provides trilingual <strong>KO / JA / EN</strong> Light, Dark Slate, and System themes alongside hardware/storage settings, and checks GitHub Releases optionally via <code>tauri-plugin-updater</code>.
     </td>
   </tr>
 </table>
@@ -119,36 +119,36 @@
       Zero-Wait (<3s)|                                | Isolated Spawn Queue
       Original Audio |                                | (MAX_CONCURRENT_JOBS = 1)
       + 600px Cover  |                                v
-      + LRCLIB .lrc  |                    6-Stem Demucs (htdemucs_6s + BPM / Key)
-                     |                    (Segmented MPS/CUDA/CPU + gc cleanup)
+      + LRCLIB .lrc  |                    6-Stem Separation (BS-RoFormer-SW / HTDemucs 6s)
+                     |                    -> Stage-2 BPM / Beat-Grid / Key & Presence Check
                      |                                |
                      |             +------------------+------------------+
                      |             |                                     |
                      |             v                                     v
                      |      6 WAV Stems                       Dettato HD (30s chunks)
-                     |    (hot-swap preserving             + Basic Pitch ONNX / DSP
-                     |     playback timestamp)             + Guitar 80Hz-3.5kHz Filter
-                     |                                     + Twin Guitar Lead/Rhythm Split
-                     |                                     + GM Drum Band Detector
+                     |    (hot-swap preserving             × Basic Pitch ONNX Ensemble
+                     |     playback timestamp)             + Guitar 75Hz-5.5kHz Filter
+                     |                                     + 3-Zone First/Second Guitar
+                     |                                     + Pause/Resume Checkpoints
                      |                                                   |
                      +---------------------.      .----------------------'
                                            v      v
         +------------------+------------------+------------------+------------------+
-        | 6-Ch WebAudio    | alphaTab Score   | Canvas Piano     | LRCLIB Lyrics &  |
-        | Mixer + 320k MP3 | & Viterbi DP Tab | Roll + smplr     | Multitrack .MID  |
+        | 6-Ch WebAudio    | alphaTab Score   | Canvas Piano     | .lamina Bundles  |
+        | Mixer + 320k MP3 | & Viterbi DP Tab | Roll + smplr     | + Multitrack MID |
         | Export           | Viewer           | Editor           | + 6-Stem DAW.ZIP |
         +------------------+------------------+------------------+------------------+
 ```
 
 | Layer | Technologies |
 | --- | --- |
-| **Desktop Shell** | Tauri v2, Rust (`uv` real-time bootstrap, `env_stamp.json`, `tauri-plugin-updater`, `tauri-plugin-process`) |
+| **Desktop Shell** | Tauri v2, Rust (`uv` incremental bootstrap + `torch` constraints, `env_stamp.json`, `tauri-plugin-updater`, `tauri-plugin-process`) |
 | **Backend API** | FastAPI, Pydantic v2, Uvicorn (`--reload-exclude 'tmp/*'`) |
-| **Orchestration & Cache** | Python `multiprocessing` (`spawn`) workers, `MAX_CONCURRENT_JOBS = 1` FIFO queue, SHA-256 disk cache |
-| **Separation & DSP** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), librosa, scipy, soundfile, ffmpeg/ffprobe |
-| **MIDI & Tab Engine** | `dettato`, `onnxruntime` (CoreML / CPU), `pretty_midi`, pure-Python Viterbi fretboard optimizer + AlphaTex builder |
+| **Orchestration & Cache** | Python `multiprocessing` (`spawn`) workers, checkpoint Pause/Resume & fast Cancel, `MAX_CONCURRENT_JOBS = 1` FIFO queue, SHA-256 disk cache |
+| **Separation & DSP** | PyTorch, torchaudio, Demucs (`htdemucs_6s`), `audio-separator` (`BS-RoFormer-SW`), librosa, scipy, soundfile, `static-ffmpeg` |
+| **MIDI & Tab Engine** | `dettato`, `onnxruntime` (CUDA / DirectML / CPU), `pretty_midi`, pure-Python Viterbi fretboard optimizer + AlphaTex builder |
 | **Catalog & Lyrics** | Apple iTunes Search/Lookup API, `ytmusicapi`, `yt-dlp`, `lrclib.net` |
-| **Frontend Studio** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas |
+| **Frontend Studio** | React 18, TypeScript, Vite, WebAudio API (`StemMixerEngine`), `smplr`, `@coderline/alphatab`, HTML5 Canvas, Light / Dark Slate themes |
 
 ---
 
@@ -268,11 +268,12 @@ lamina/
 | Group | Endpoints |
 | --- | --- |
 | **Uploads** | `POST /api/uploads` (fast header metadata probe + SHA-256 deduplication) |
-| **Jobs & Queue** | `POST /api/jobs` · `GET /api/jobs` · `GET /api/jobs/{job_id}` · `POST /api/jobs/{job_id}/cancel` · `POST /api/jobs/{job_id}/prioritize` |
-| **Audio & Mixdown** | `GET /api/audio/{sha256}/original` · `GET /api/audio/{sha256}/stems/{track}` · `GET /api/audio/{sha256}/download/{track}` · `POST /api/audio/{sha256}/export-mix` |
+| **Jobs & Queue** | `POST /api/jobs` · `GET /api/jobs` · `GET /api/jobs/{job_id}` · `POST /api/jobs/{job_id}/pause` · `POST /api/jobs/{job_id}/resume` · `POST /api/jobs/{job_id}/cancel` · `POST /api/jobs/{job_id}/prioritize` |
+| **Audio & Mixdown** | `GET /api/audio/{sha256}/original` · `GET /api/audio/{sha256}/stems/{track}` · `GET /api/audio/{sha256}/download/{track}` · `POST /api/audio/{sha256}/export-mix` · `PATCH /api/tracks/{sha256}/analysis` |
 | **MIDI, Tab & DAW Pack** | `GET /api/midi/{job_id}/notes` · `PATCH /api/midi/{job_id}/notes` · `GET /api/midi/{job_id}/alphatex` · `GET /api/midi/{sha256}/download/all-multitrack` · `GET /api/midi/{sha256}/export-daw-pack` |
 | **Catalog & Lyrics** | `GET /api/catalog/suggestions` · `GET /api/catalog/search` · `GET /api/catalog/album/{id}` · `GET /api/catalog/artist/{id}` · `POST /api/catalog/import` · `GET /api/catalog/enrichment/{sha256}` |
-| **Library** | `GET /api/library` (with live job progress/ETA/queue position) · `POST /api/library/{sha256}/open` · `DELETE /api/library/{sha256}` |
+| **Library & Bundles** | `GET /api/library` · `POST /api/library/{sha256}/open` · `DELETE /api/library/{sha256}` · `GET /api/library/{sha256}/export-bundle` · `POST /api/library/import-bundle` |
+| **System & Cache** | `GET /api/system/hardware` · `PATCH /api/system/settings` · `POST /api/system/cache/clear` |
 
 </details>
 
@@ -301,7 +302,7 @@ lamina/
 
 - **Tauri v2** (MIT / Apache-2.0) &amp; **uv** (`astral-sh/uv`, MIT / Apache-2.0)
 - **PyTorch &amp; torchaudio** (BSD-3-Clause)
-- **Demucs** (`htdemucs_6s`, MIT)
+- **BS-RoFormer-SW** (`audio-separator`, MIT) &amp; **Demucs** (`htdemucs_6s`, MIT)
 - **Dettato** (`kobimusic/dettato`, Apache-2.0)
 - **Spotify Basic Pitch** (`nmp.onnx`, Apache-2.0) &amp; **ONNX Runtime** (MIT)
 - **alphaTab** (`@coderline/alphatab`, MPL-2.0)

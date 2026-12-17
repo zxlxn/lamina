@@ -10,26 +10,18 @@ import {
 import type {
   BundleQuality,
   CpuThreadPreset,
-  GuitarTuningOption,
+  SeparationEngineId,
 } from "../types/api";
 
-export type PrimaryInstrument =
-  | "guitar"
-  | "bass"
-  | "drums"
-  | "piano"
-  | "vocals";
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 
 export interface UserSettings {
-  displayName: string;
-  primaryInstrument: PrimaryInstrument;
-  defaultGuitarTuning: GuitarTuningOption;
-  leftHandedFretboard: boolean;
   theme: ThemeMode;
   scoreZoom: number;
   cpuThreadPreset: CpuThreadPreset;
+  separationEngine: SeparationEngineId;
+  separationEngineCustomized: boolean;
   autoGenerateScore: boolean;
   defaultBundleQuality: BundleQuality;
 }
@@ -37,13 +29,11 @@ export interface UserSettings {
 export const SETTINGS_STORAGE_KEY = "lamina.settings.v1";
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
-  displayName: "",
-  primaryInstrument: "guitar",
-  defaultGuitarTuning: "auto",
-  leftHandedFretboard: false,
   theme: "system",
   scoreZoom: 100,
   cpuThreadPreset: "auto_75",
+  separationEngine: "htdemucs_6s",
+  separationEngineCustomized: false,
   autoGenerateScore: true,
   defaultBundleQuality: "compact",
 };
@@ -53,29 +43,6 @@ function sanitizeSettings(raw: unknown): UserSettings {
     return { ...DEFAULT_USER_SETTINGS };
   }
   const obj = raw as Record<string, unknown>;
-  const displayName =
-    typeof obj.displayName === "string"
-      ? obj.displayName.slice(0, 40)
-      : DEFAULT_USER_SETTINGS.displayName;
-  const primaryInstrument: PrimaryInstrument =
-    obj.primaryInstrument === "guitar" ||
-    obj.primaryInstrument === "bass" ||
-    obj.primaryInstrument === "drums" ||
-    obj.primaryInstrument === "piano" ||
-    obj.primaryInstrument === "vocals"
-      ? obj.primaryInstrument
-      : DEFAULT_USER_SETTINGS.primaryInstrument;
-  const defaultGuitarTuning: GuitarTuningOption =
-    obj.defaultGuitarTuning === "auto" ||
-    obj.defaultGuitarTuning === "standard" ||
-    obj.defaultGuitarTuning === "eb_standard" ||
-    obj.defaultGuitarTuning === "drop_d"
-      ? obj.defaultGuitarTuning
-      : DEFAULT_USER_SETTINGS.defaultGuitarTuning;
-  const leftHandedFretboard =
-    typeof obj.leftHandedFretboard === "boolean"
-      ? obj.leftHandedFretboard
-      : DEFAULT_USER_SETTINGS.leftHandedFretboard;
   const theme: ThemeMode =
     obj.theme === "light" || obj.theme === "dark" || obj.theme === "system"
       ? obj.theme
@@ -90,6 +57,16 @@ function sanitizeSettings(raw: unknown): UserSettings {
     obj.cpuThreadPreset === "max_100"
       ? obj.cpuThreadPreset
       : DEFAULT_USER_SETTINGS.cpuThreadPreset;
+  const separationEngine: SeparationEngineId =
+    obj.separationEngine === "htdemucs_6s" ||
+    obj.separationEngine === "bs_roformer_sw" ||
+    obj.separationEngine === "roformer_hybrid"
+      ? obj.separationEngine
+      : DEFAULT_USER_SETTINGS.separationEngine;
+  const separationEngineCustomized =
+    typeof obj.separationEngineCustomized === "boolean"
+      ? obj.separationEngineCustomized
+      : DEFAULT_USER_SETTINGS.separationEngineCustomized;
   const autoGenerateScore =
     typeof obj.autoGenerateScore === "boolean"
       ? obj.autoGenerateScore
@@ -100,13 +77,11 @@ function sanitizeSettings(raw: unknown): UserSettings {
       : DEFAULT_USER_SETTINGS.defaultBundleQuality;
 
   return {
-    displayName,
-    primaryInstrument,
-    defaultGuitarTuning,
-    leftHandedFretboard,
     theme,
     scoreZoom,
     cpuThreadPreset,
+    separationEngine,
+    separationEngineCustomized,
     autoGenerateScore,
     defaultBundleQuality,
   };

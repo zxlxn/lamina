@@ -103,6 +103,16 @@ def resolve_torch_device() -> Literal["cuda", "mps", "cpu"]:
     return "cpu"
 
 
+def resolve_default_separation_engine(
+    device: str | None = None,
+) -> Literal["bs_roformer_sw", "htdemucs_6s"]:
+    """Return high-quality BS-RoFormer-SW on GPU/MPS accelerators, else standard HTDemucs 6s."""
+    dev = device if device in ("cuda", "mps", "cpu") else resolve_torch_device()
+    if dev in ("cuda", "mps"):
+        return "bs_roformer_sw"
+    return "htdemucs_6s"
+
+
 def configure_torch_runtime(
     device: str | None = None,
 ) -> Literal["cuda", "mps", "cpu"]:

@@ -8,6 +8,7 @@ import {
   Play,
   RefreshCw,
   SlidersHorizontal,
+  Square,
 } from "lucide-react";
 import {
   downloadFileFromApi,
@@ -27,6 +28,7 @@ import type {
   MidiTranscriptionResult,
   QuantizeGrid,
   SeparationEngineId,
+  StemName,
 } from "../types/api";
 
 interface MidiPanelProps {
@@ -37,6 +39,7 @@ interface MidiPanelProps {
   onSelectSeparationEngine: (engine: SeparationEngineId) => void;
   onRerunSeparation: () => void;
   hasSeparatedStems: boolean;
+  skippedStems?: StemName[];
   midiEngines: MidiEngineInfo[];
   options: MidiCleanOptions;
   onChangeOptions: (patch: Partial<MidiCleanOptions>) => void;
@@ -48,6 +51,7 @@ interface MidiPanelProps {
   onRunMidi: (force: boolean) => void;
   onPauseMidi?: (jobId: string) => void;
   onResumeMidi?: (jobId: string) => void;
+  onCancelMidi?: (jobId: string) => void;
 }
 
 const TRACK_COLORS: Record<MidiTrackName, { bar: string; text: string }> = {
@@ -74,6 +78,7 @@ export function MidiPanel({
   onSelectSeparationEngine,
   onRerunSeparation,
   hasSeparatedStems,
+  skippedStems = [],
   midiEngines,
   options,
   onChangeOptions,
@@ -85,6 +90,7 @@ export function MidiPanel({
   onRunMidi,
   onPauseMidi,
   onResumeMidi,
+  onCancelMidi,
 }: MidiPanelProps) {
   const { messages } = useI18n();
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -124,36 +130,56 @@ export function MidiPanel({
         <span className="section-caption">{messages.midi.readyHint}</span>
       </div>
 
-      {isRunning && midiJob && (
+      {isRunning && (
         <div className="job-panel" style={{ marginTop: 0, marginBottom: "14px" }}>
           <div className="midi-job-head-row">
             <div className="section-title" style={{ fontSize: "13px" }}>
               {messages.midi.generatingTitle}
             </div>
-            {(midiJob.status === "running" || midiJob.status === "queued") &&
-              onPauseMidi && (
-                <button
-                  type="button"
-                  className="btn btn--compact"
-                  disabled={busyJobId === midiJob.job_id}
-                  onClick={() => onPauseMidi(midiJob.job_id)}
-                >
-                  <Pause size={12} strokeWidth={1.5} />
-                  {messages.midi.pauseBtn}
-                </button>
-              )}
+            {midiJob && (midiJob.status === "running" || midiJob.status === "queued") && (
+              <div className="midi-job-actions-inline">
+                {onPauseMidi && (
+                  <button
+                    type="button"
+                    className="btn btn--compact"
+                    disabled={busyJobId === midiJob.job_id}
+                    onClick={() => onPauseMidi(midiJob.job_id)}
+                  >
+                    <Pause size={12} strokeWidth={1.5} />
+                    {messages.midi.pauseBtn}
+                  </button>
+                )}
+                {onCancelMidi && (
+                  <button
+                    type="button"
+                    className="btn btn--compact btn--danger-subtle"
+                    disabled={busyJobId === midiJob.job_id}
+                    onClick={() => onCancelMidi(midiJob.job_id)}
+                  >
+                    <Square size={10} strokeWidth={1.75} />
+                    {messages.midi.cancelBtn}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div className="progress-track">
             <div
               className="progress-fill"
               style={{
-                width: `${Math.min(100, Math.max(4, midiJob.progress))}%`,
+                width: `${Math.min(100, Math.max(4, midiJob?.progress ?? 0))}%`,
               }}
             />
           </div>
           <div className="landing-progress-foot">
-            <span>{translateStage(midiJob.stage, messages)}</span>
-            <span className="mono-num">{midiJob.progress.toFixed(0)}%</span>
+            <span>
+              {midiJob
+                ? translateStage(midiJob.stage, messages)
+                : messages.stages.queued}
+            </span>
+            <span className="mono-num">
+              {Math.round(midiJob?.progress ?? 0)}%
+            </span>
           </div>
         </div>
       )}
@@ -167,17 +193,30 @@ export function MidiPanel({
             <div className="section-title" style={{ fontSize: "13px" }}>
               {messages.midi.pausedTitle}
             </div>
-            {onResumeMidi && (
-              <button
-                type="button"
-                className="btn btn--primary btn--compact"
-                disabled={busyJobId === midiJob.job_id}
-                onClick={() => onResumeMidi(midiJob.job_id)}
-              >
-                <Play size={12} strokeWidth={1.5} />
-                {messages.midi.resumeBtn}
-              </button>
-            )}
+            <div className="midi-job-actions-inline">
+              {onResumeMidi && (
+                <button
+                  type="button"
+                  className="btn btn--primary btn--compact"
+                  disabled={busyJobId === midiJob.job_id}
+                  onClick={() => onResumeMidi(midiJob.job_id)}
+                >
+                  <Play size={12} strokeWidth={1.5} />
+                  {messages.midi.resumeBtn}
+                </button>
+              )}
+              {onCancelMidi && (
+                <button
+                  type="button"
+                  className="btn btn--compact btn--danger-subtle"
+                  disabled={busyJobId === midiJob.job_id}
+                  onClick={() => onCancelMidi(midiJob.job_id)}
+                >
+                  <Square size={10} strokeWidth={1.75} />
+                  {messages.midi.cancelBtn}
+                </button>
+              )}
+            </div>
           </div>
           <div className="progress-track">
             <div
@@ -189,7 +228,7 @@ export function MidiPanel({
           </div>
           <div className="landing-progress-foot">
             <span>{translateStage(midiJob.stage, messages)}</span>
-            <span className="mono-num">{midiJob.progress.toFixed(0)}%</span>
+            <span className="mono-num">{Math.round(midiJob.progress)}%</span>
           </div>
         </div>
       )}
@@ -200,7 +239,27 @@ export function MidiPanel({
         </div>
       )}
 
-      {midiJob?.status === "failed" && (
+      {midiJob?.status === "failed" && midiJob.stage === "cancelled" && (
+        <div
+          className="job-panel midi-cancelled-panel"
+          style={{ marginTop: 0, marginBottom: "14px" }}
+        >
+          <div className="midi-job-head-row">
+            <span className="section-caption">{messages.midi.cancelledTitle}</span>
+            <button
+              type="button"
+              className="btn btn--compact"
+              disabled={!hasSeparatedStems || isRunning}
+              onClick={() => onRunMidi(true)}
+            >
+              <RefreshCw size={12} strokeWidth={1.5} />
+              {messages.workspace.retryMidiCta}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {midiJob?.status === "failed" && midiJob.stage !== "cancelled" && (
         <div className="alert-error" role="alert" style={{ marginBottom: "12px" }}>
           <strong>{midiJob.error || messages.midi.jobFailedFallback}</strong>
           {midiJob.stderr && (
@@ -439,6 +498,40 @@ export function MidiPanel({
               </div>
             </div>
 
+            {skippedStems.length > 0 && (
+              <div className="midi-override-box">
+                <span className="section-caption">
+                  {messages.presence.skippedManualOverride}
+                </span>
+                <div className="midi-toggles-group">
+                  {skippedStems.map((stem) => {
+                    const forcedList = options.force_transcribe_stems ?? [];
+                    const isForced = forcedList.includes(stem);
+                    return (
+                      <label key={stem} className="check-pill">
+                        <input
+                          type="checkbox"
+                          checked={isForced}
+                          disabled={!hasSeparatedStems || isRunning}
+                          onChange={(e) => {
+                            const nextForced = e.target.checked
+                              ? Array.from(new Set([...forcedList, stem]))
+                              : forcedList.filter((s) => s !== stem);
+                            onChangeOptions({
+                              force_transcribe_stems: nextForced,
+                            });
+                          }}
+                        />
+                        <span>
+                          {messages.stems[stem]} ({messages.presence.absentBadge})
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="advanced-sep-row">
               <label className="select-pill">
                 <span>{messages.upload.engineLabel}</span>
@@ -454,6 +547,9 @@ export function MidiPanel({
                 >
                   <option value="htdemucs_6s">
                     {messages.upload.engineHtdemucs}
+                  </option>
+                  <option value="bs_roformer_sw">
+                    {messages.upload.engineBsRoformer}
                   </option>
                   <option
                     value="roformer_hybrid"

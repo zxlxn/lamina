@@ -18,7 +18,11 @@ from app.services.cache import CacheManager
 from app.services.job_manager import JobManager
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_SEP_ENGINES: tuple[SeparationEngineId, ...] = ("htdemucs_6s", "roformer_hybrid")
+_SEP_ENGINES: tuple[SeparationEngineId, ...] = (
+    "htdemucs_6s",
+    "bs_roformer_sw",
+    "roformer_hybrid",
+)
 
 
 class LibraryValidationError(ValueError):

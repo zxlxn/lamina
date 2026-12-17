@@ -639,7 +639,13 @@ fn write_runtime_requirements(src: &Path, dst: &Path) -> Result<(), String> {
             .to_ascii_lowercase();
         if matches!(
             pkg_name.as_str(),
-            "torch" | "torchaudio" | "pytest" | "pytest-asyncio" | "tensorflow"
+            "torch"
+                | "torchaudio"
+                | "pytest"
+                | "pytest-asyncio"
+                | "tensorflow"
+                | "tensorflow-cpu"
+                | "tensorflow-macos"
         ) {
             continue;
         }
@@ -647,6 +653,38 @@ fn write_runtime_requirements(src: &Path, dst: &Path) -> Result<(), String> {
     }
     fs::write(dst, format!("{}\n", lines.join("\n")))
         .map_err(|e| format!("Failed to write {}: {e}", dst.display()))
+}
+
+fn write_torch_constraints(
+    venv_python: &Path,
+    app_data_dir: &Path,
+    dst: &Path,
+) -> Option<PathBuf> {
+    if !venv_python.is_file() {
+        return None;
+    }
+    let mut cmd = Command::new(venv_python);
+    cmd.args([
+        "-c",
+        "import torch, torchaudio; print(f'torch=={torch.__version__}\\ntorchaudio=={torchaudio.__version__}')",
+    ])
+    .env("PATH", backend::build_enriched_path(app_data_dir))
+    .env("PYTHONUTF8", "1")
+    .env("PYTHONIOENCODING", "utf-8")
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+    backend::apply_no_window(&mut cmd);
+
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+    fs::write(dst, format!("{text}\n")).ok()?;
+    Some(dst.to_path_buf())
 }
 
 fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
@@ -774,20 +812,53 @@ fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
             )?;
         }
 
-        // 3) 55–80%: Audio & score transcription packages (incremental sync inside existing venv)
+        // 3) 55–80%: Audio & score transcription packages (pin installed torch/torchaudio so updates never re-download 2GB wheels)
         let runtime_reqs = app_data_dir.join("requirements-runtime.txt");
         write_runtime_requirements(&requirements_path, &runtime_reqs)?;
         let reqs_str = runtime_reqs.to_string_lossy().to_string();
+        let constraints_path = write_torch_constraints(
+            &venv_python,
+            &app_data_dir,
+            &app_data_dir.join("torch-constraints.txt"),
+        );
+        let constraints_str = constraints_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string());
+
+        let mut pip_args: Vec<String> = vec![
+            "pip".to_string(),
+            "install".to_string(),
+            "--python".to_string(),
+            venv_py_str.clone(),
+            "-r".to_string(),
+            reqs_str,
+        ];
+        if let Some(ref c_str) = constraints_str {
+            pip_args.push("-c".to_string());
+            pip_args.push(c_str.clone());
+        }
+        if compute_backend == "cu124" {
+            pip_args.push("--extra-index-url".to_string());
+            pip_args.push("https://download.pytorch.org/whl/cu124".to_string());
+            pip_args.push("--index-strategy".to_string());
+            pip_args.push("unsafe-best-match".to_string());
+        } else if compute_backend == "cpu" {
+            pip_args.push("--extra-index-url".to_string());
+            pip_args.push("https://download.pytorch.org/whl/cpu".to_string());
+            pip_args.push("--index-strategy".to_string());
+            pip_args.push("unsafe-best-match".to_string());
+        }
+        let pip_arg_refs: Vec<&str> = pip_args.iter().map(String::as_str).collect();
         run_streaming_cmd(
             app,
             &app_data_dir,
             &uv_bin,
-            &["pip", "install", "--python", &venv_py_str, "-r", &reqs_str],
+            &pip_arg_refs,
             &uv_envs,
             "packages",
             55,
             80,
-            "demucs · dettato · fastapi",
+            "demucs · audio-separator · dettato",
         )?;
 
         // 4) 80–92%: Default Basic Pitch ONNX model (nmp.onnx)

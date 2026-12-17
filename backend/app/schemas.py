@@ -42,8 +42,9 @@ MidiBackendType = Literal[
 
 GuitarTuningId = Literal["standard", "eb_standard", "drop_d"]
 GuitarTuningOption = Literal["auto", "standard", "eb_standard", "drop_d"]
+GuitarTone = Literal["clean_acoustic", "distorted_electric"]
 
-SeparationEngineId = Literal["htdemucs_6s", "roformer_hybrid"]
+SeparationEngineId = Literal["htdemucs_6s", "bs_roformer_sw", "roformer_hybrid"]
 AudioExportFormat = Literal["mp3", "wav"]
 
 JobType = Literal["analyze_metadata", "separate_stems", "transcribe_midi", "echo_check"]
@@ -131,6 +132,7 @@ class MidiCleanOptions(BaseModel):
     key_snap: bool = True
     key_snap_guitar_bass: bool = False
     multi_guitar_split: bool = True
+    force_transcribe_stems: list[StemName] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -143,11 +145,29 @@ class MidiCleanOptions(BaseModel):
             if raw_engine in ("dettato", "basic_pitch") and "midi_engine" not in payload:
                 payload["midi_engine"] = raw_engine
             elif (
-                raw_engine in ("htdemucs_6s", "roformer_hybrid")
+                raw_engine in ("htdemucs_6s", "bs_roformer_sw", "roformer_hybrid")
                 and "separation_engine" not in payload
             ):
                 payload["separation_engine"] = raw_engine
         return payload
+
+
+class StemPresenceInfo(BaseModel):
+    present: bool
+    relative_db: float
+    active_ratio: float
+    reason: str = ""
+
+
+class InstrumentPresenceReport(BaseModel):
+    stems: dict[StemName, StemPresenceInfo]
+    guitar_count: Literal[0, 1, 2]
+    guitar_stereo_pan_std: float = 0.0
+    guitar_side_mid_ratio: float = 0.0
+    guitar_polyphony_ratio: float = 0.0
+    guitar_lr_chroma_corr: float = 0.0
+    guitar_lr_onset_agreement: float = 0.0
+    skipped_midi_stems: list[StemName] = Field(default_factory=list)
 
 
 class MidiTrackSummary(BaseModel):
@@ -421,6 +441,7 @@ class SystemHardwareResponse(BaseModel):
     cpu_cores: int
     cpu_thread_preset: CpuThreadPreset = "auto_75"
     cpu_threads: int
+    default_separation_engine: SeparationEngineId = "htdemucs_6s"
     cache_size_bytes: int
     cache_size_mb: float
     temp_size_bytes: int

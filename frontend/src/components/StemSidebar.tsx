@@ -110,7 +110,6 @@ interface StemSidebarProps {
   bpm?: number;
   keyLabel?: string;
   onUpdateTrack: (stem: AudioTrackName, patch: Partial<TrackMixSetting>) => void;
-  onApplyPreset: (preset: "reset" | "no_vocal" | "no_guitar") => void;
   onExportMix: (format: AudioExportFormat) => void;
 }
 
@@ -133,7 +132,6 @@ export function StemSidebar({
   bpm,
   keyLabel,
   onUpdateTrack,
-  onApplyPreset,
   onExportMix,
 }: StemSidebarProps) {
   const { messages } = useI18n();
@@ -152,9 +150,6 @@ export function StemSidebar({
     const t = tracks[spec.id];
     return !t.muted && t.volume > 0 && (!anySolo || t.solo);
   }).length;
-  const guitarMuted = hasSplitGuitars
-    ? tracks.guitar_1.muted && tracks.guitar_2.muted
-    : tracks.guitar.muted;
 
   useEffect(() => {
     if (collapsed) return;
@@ -322,45 +317,6 @@ export function StemSidebar({
           )}
         </div>
       )}
-
-      <div className="stem-sidebar-presets">
-        <button
-          type="button"
-          className={`sidebar-preset-btn ${
-            !tracks.vocals.muted && !guitarMuted && !anySolo
-              ? "sidebar-preset-btn--active"
-              : ""
-          }`}
-          disabled={!stemsReady}
-          onClick={() => onApplyPreset("reset")}
-        >
-          {messages.workspace.presetAll}
-        </button>
-        <button
-          type="button"
-          className={`sidebar-preset-btn ${
-            tracks.vocals.muted && !guitarMuted
-              ? "sidebar-preset-btn--active"
-              : ""
-          }`}
-          disabled={!stemsReady}
-          onClick={() => onApplyPreset("no_vocal")}
-        >
-          {messages.workspace.presetNoVocalShort}
-        </button>
-        <button
-          type="button"
-          className={`sidebar-preset-btn ${
-            guitarMuted && !tracks.vocals.muted
-              ? "sidebar-preset-btn--active"
-              : ""
-          }`}
-          disabled={!stemsReady}
-          onClick={() => onApplyPreset("no_guitar")}
-        >
-          {messages.workspace.presetNoGuitarShort}
-        </button>
-      </div>
 
       <div className="stem-sidebar-list">
         {sidebarSpecs.map((spec) => {

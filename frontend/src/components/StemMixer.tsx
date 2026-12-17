@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   Download,
-  Guitar,
   Headphones,
-  MicOff,
   RefreshCw,
-  RotateCcw,
   VolumeX,
 } from "lucide-react";
 import { downloadFileFromApi, getStemDownloadUrl } from "../api/client";
@@ -102,7 +99,6 @@ interface StemMixerProps {
   durationSeconds: number;
   mixerEngine: StemMixerEngine;
   onUpdateTrack: (stem: AudioTrackName, patch: Partial<TrackMixSetting>) => void;
-  onApplyPreset: (preset: "reset" | "no_vocal" | "no_guitar") => void;
   onExportMix: (format: AudioExportFormat) => void;
   onSeek: (seconds: number) => void;
 }
@@ -175,7 +171,6 @@ export function StemMixer({
   durationSeconds,
   mixerEngine,
   onUpdateTrack,
-  onApplyPreset,
   onExportMix,
   onSeek,
 }: StemMixerProps) {
@@ -278,9 +273,6 @@ export function StemMixer({
     const t = tracks[spec.id];
     return !t.muted && t.volume > 0 && (!anySolo || t.solo);
   }).length;
-  const guitarMuted = hasSplitGuitars
-    ? tracks.guitar_1.muted && tracks.guitar_2.muted
-    : tracks.guitar.muted;
 
   return (
     <section className="surface-card" aria-label={messages.mixer.sectionTitle}>
@@ -339,34 +331,7 @@ export function StemMixer({
       )}
 
       {hasSeparation && (
-        <div className="mixer-toolbar">
-          <div className="mixer-preset-group">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onApplyPreset("reset")}
-            >
-              <RotateCcw size={13} strokeWidth={1.5} />
-              {messages.mixer.presetReset}
-            </button>
-            <button
-              type="button"
-              className={`btn ${tracks.vocals.muted && !guitarMuted ? "btn--active" : ""}`}
-              onClick={() => onApplyPreset("no_vocal")}
-            >
-              <MicOff size={13} strokeWidth={1.5} />
-              {messages.mixer.presetNoVocal}
-            </button>
-            <button
-              type="button"
-              className={`btn ${guitarMuted && !tracks.vocals.muted ? "btn--active" : ""}`}
-              onClick={() => onApplyPreset("no_guitar")}
-            >
-              <Guitar size={13} strokeWidth={1.5} />
-              {messages.mixer.presetNoGuitar}
-            </button>
-          </div>
-
+        <div className="mixer-toolbar mixer-toolbar--end">
           <div className="mixer-export-group">
             <button
               type="button"

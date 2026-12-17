@@ -69,9 +69,7 @@ export function ScoreTabViewer({
   const [renderError, setRenderError] = useState<string | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [activeBarDisplay, setActiveBarDisplay] = useState(1);
-  const [guitarTuning, setGuitarTuning] = useState<GuitarTuningOption>(
-    () => settings.defaultGuitarTuning,
-  );
+  const [guitarTuning, setGuitarTuning] = useState<GuitarTuningOption>("auto");
 
   const isGuitarTrack =
     activeTrack === "guitar" ||
@@ -79,8 +77,8 @@ export function ScoreTabViewer({
     activeTrack === "guitar_rhythm";
 
   useEffect(() => {
-    setGuitarTuning(settings.defaultGuitarTuning);
-  }, [jobId, settings.defaultGuitarTuning]);
+    setGuitarTuning("auto");
+  }, [jobId]);
 
   const barsRef = useRef<AlphaTexResponse["bars"]>([]);
   const onSeekRef = useRef(onSeek);
@@ -470,12 +468,6 @@ export function ScoreTabViewer({
               <option value="drop_d">{messages.score.tuningDropD}</option>
             </select>
           )}
-          {(isGuitarTrack || activeTrack === "bass") &&
-            settings.leftHandedFretboard && (
-              <span className="lh-badge mono-num">
-                {messages.score.leftHandedBadge}
-              </span>
-            )}
           {alphaData && (
             <span className="meta-pill mono-num">
               {messages.score.barLabel} {activeBarDisplay} / {alphaData.total_bars}

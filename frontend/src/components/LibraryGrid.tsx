@@ -359,19 +359,32 @@ export function LibraryGrid({
                 </button>
               )}
 
-              {item.has_stems && onExportBundle && (
-                <button
-                  type="button"
-                  className="library-action-btn"
-                  title={messages.bundle.exportTooltip}
-                  onClick={() =>
-                    onExportBundle(item.sha256, item.title, item.artist)
-                  }
-                >
-                  <Share2 size={11} strokeWidth={1.5} />
-                  {messages.bundle.exportBtn}
-                </button>
-              )}
+              {item.has_stems && onExportBundle && (() => {
+                const canShare =
+                  item.has_stems &&
+                  item.has_midi &&
+                  !isRunning &&
+                  !isQueued &&
+                  !isPaused;
+                return (
+                  <button
+                    type="button"
+                    className="library-action-btn"
+                    disabled={!canShare}
+                    title={
+                      canShare
+                        ? messages.bundle.exportTooltip
+                        : messages.bundle.exportDisabledTooltip
+                    }
+                    onClick={() =>
+                      onExportBundle(item.sha256, item.title, item.artist)
+                    }
+                  >
+                    <Share2 size={11} strokeWidth={1.5} />
+                    {messages.bundle.exportBtn}
+                  </button>
+                );
+              })()}
             </div>
           </div>
         );

@@ -192,6 +192,52 @@ def _chord_density(notes: list[NoteEvent]) -> float:
     return multi / max(1, len(clusters))
 
 
+def _is_intact_chord_cluster(by_pitch: list[NoteEvent]) -> bool:
+    """Return True if a simultaneous cluster represents a playable single-guitar chord or power chord."""
+    if len(by_pitch) < 2 or len(by_pitch) > 6:
+        return False
+    if by_pitch[-1].pitch - by_pitch[0].pitch > 24:
+        return False
+    max_adj_gap = max(
+        by_pitch[idx].pitch - by_pitch[idx - 1].pitch for idx in range(1, len(by_pitch))
+    )
+    return max_adj_gap <= 9
+
+
+def rebalance_guitar_roles(
+    lead_notes: list[NoteEvent],
+    rhythm_notes: list[NoteEvent],
+) -> tuple[list[NoteEvent], list[NoteEvent], int]:
+    """Ensure chords/power-chords stay intact on Second Guitar and solo melodies route to First Guitar."""
+    rebalanced_lead: list[NoteEvent] = []
+    rebalanced_rhythm: list[NoteEvent] = []
+
+    for cluster in _cluster_simultaneous(lead_notes, onset_window_s=0.050):
+        by_pitch = sorted(cluster, key=lambda n: n.pitch)
+        if _is_intact_chord_cluster(by_pitch):
+            mean_pitch = sum(n.pitch for n in by_pitch) / len(by_pitch)
+            if len(by_pitch) >= 3 or mean_pitch <= 66.0:
+                rebalanced_rhythm.extend(by_pitch)
+                continue
+        rebalanced_lead.extend(by_pitch)
+
+    for cluster in _cluster_simultaneous(rhythm_notes, onset_window_s=0.050):
+        by_pitch = sorted(cluster, key=lambda n: n.pitch)
+        if len(by_pitch) == 1 and by_pitch[0].pitch >= 67:
+            single = by_pitch[0]
+            has_lead_overlap = any(
+                abs(ln.start - single.start) <= 0.040
+                or (min(ln.end, single.end) - max(ln.start, single.start)) > 0.025
+                for ln in rebalanced_lead
+            )
+            if not has_lead_overlap:
+                rebalanced_lead.append(single)
+                continue
+        rebalanced_rhythm.extend(by_pitch)
+
+    return _enforce_fretboard_playability(rebalanced_lead, rebalanced_rhythm)
+
+
 def _enforce_fretboard_playability(
     lead_notes: list[NoteEvent],
     rhythm_notes: list[NoteEvent],
@@ -312,10 +358,11 @@ def split_guitar_notes(
                 rhythm_register = 0.7 * rhythm_register + 0.3 * single.pitch
             continue
 
-        # Check 5-fret (>=5 semitones) jump or >6 simultaneous notes
+        # Keep playable chords/power-chords (gap <= 9 st, <= 6 strings) whole in Second Guitar;
+        # only split when a wide gap (> 9 st) separates bass chord accompaniment from an upper solo line.
         split_idx: int | None = None
         for idx in range(len(by_pitch) - 1, 0, -1):
-            if by_pitch[idx].pitch - by_pitch[idx - 1].pitch >= 5:
+            if by_pitch[idx].pitch - by_pitch[idx - 1].pitch > 9:
                 split_idx = idx
                 break
 
@@ -342,14 +389,14 @@ def split_guitar_notes(
             lead_notes.append(lead_pick)
             rhythm_notes.extend(rhythm_pool)
         else:
-            # Simultaneous chord within 50ms (<=6 notes, compact spacing) -> Rhythm
+            # Simultaneous chord within 50ms (<=6 notes, compact spacing) -> Second Guitar (Rhythm)
             rhythm_notes.extend(by_pitch)
             rhythm_register = 0.7 * rhythm_register + 0.3 * (
                 sum(n.pitch for n in by_pitch) / len(by_pitch)
             )
 
-    # Priority 3: Post-pass fretboard playability enforcement
-    final_lead, final_rhythm, post_collisions = _enforce_fretboard_playability(
+    # Priority 3: Post-pass musical role rebalance & fretboard playability enforcement
+    final_lead, final_rhythm, post_collisions = rebalance_guitar_roles(
         lead_notes, rhythm_notes
     )
     collision_clusters += post_collisions

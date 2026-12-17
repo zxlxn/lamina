@@ -29,14 +29,17 @@ export interface Messages {
     jobFailedFallback: string;
     engineLabel: string;
     engineHtdemucs: string;
+    engineBsRoformer: string;
     engineRoformer: string;
     engineUnavailable: string;
     rerunSeparation: string;
+    qualityLabel: string;
   };
   stages: {
     queued: string;
     worker_started: string;
     analyzing_bpm_key: string;
+    downloading_model: string;
     loading_model: string;
     separating_stems: string;
     writing_stems: string;
@@ -45,6 +48,7 @@ export interface Messages {
     preprocessing_guitar: string;
     transcribing_vocals: string;
     transcribing_guitar: string;
+    validating_guitar: string;
     splitting_multi_guitar: string;
     transcribing_bass: string;
     transcribing_piano: string;
@@ -116,6 +120,10 @@ export interface Messages {
     pausedTitle: string;
     pauseBtn: string;
     resumeBtn: string;
+    cancelBtn: string;
+    cancelledTitle: string;
+    notStartedTitle: string;
+    startGenerateBtn: string;
   };
   transport: {
     play: string;
@@ -288,6 +296,7 @@ export interface Messages {
   bundle: {
     exportBtn: string;
     exportTooltip: string;
+    exportDisabledTooltip: string;
     exporting: string;
     importBtn: string;
     importing: string;
@@ -297,18 +306,10 @@ export interface Messages {
   settings: {
     title: string;
     closeBtn: string;
-    tabProfile: string;
     tabAppearance: string;
     tabEngine: string;
     tabStorage: string;
     tabAbout: string;
-    displayNameLabel: string;
-    displayNamePlaceholder: string;
-    primaryInstrumentLabel: string;
-    defaultTuningLabel: string;
-    tuningAutoOption: string;
-    leftHandedLabel: string;
-    leftHandedDesc: string;
     themeLabel: string;
     themeLight: string;
     themeDark: string;
@@ -323,6 +324,10 @@ export interface Messages {
     cpuPresetAuto: string;
     cpuPresetQuiet: string;
     cpuPresetMax: string;
+    separationEngineLabel: string;
+    separationEngineDesc: string;
+    separationEngineStandard: string;
+    separationEngineBsRoformer: string;
     autoScoreLabel: string;
     autoScoreDesc: string;
     bundleQualityLabel: string;
@@ -339,6 +344,14 @@ export interface Messages {
     upToDate: string;
     updateAvailable: string;
     updateWebHint: string;
+    creditsHeading: string;
     resetDefaultsBtn: string;
+  };
+  presence: {
+    absentBadge: string;
+    guitarNone: string;
+    guitarSingle: string;
+    guitarTwin: string;
+    skippedManualOverride: string;
   };
 }

@@ -35,7 +35,7 @@ from app.services.separation.base import compute_waveform_peaks
 _MAX_ZIP_ENTRIES = 200
 _MAX_ZIP_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 _SAFE_STEM_EXTS = (".ogg", ".mp3", ".wav")
-_ALLOWED_ENGINES: set[str] = {"htdemucs_6s", "roformer_hybrid"}
+_ALLOWED_ENGINES: set[str] = {"htdemucs_6s", "bs_roformer_sw", "roformer_hybrid"}
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9_.()-]+")
 
 

@@ -45,7 +45,10 @@ export type MidiBackendType =
   | "onnx_cpu"
   | "dsp_fallback";
 
-export type SeparationEngineId = "htdemucs_6s" | "roformer_hybrid";
+export type SeparationEngineId =
+  | "htdemucs_6s"
+  | "bs_roformer_sw"
+  | "roformer_hybrid";
 export type AudioExportFormat = "mp3" | "wav";
 
 export interface AudioMetadata {
@@ -80,6 +83,24 @@ export interface JobCreateRequest {
   options?: Record<string, unknown>;
 }
 
+export interface StemPresenceInfo {
+  present: boolean;
+  relative_db: number;
+  active_ratio: number;
+  reason?: string;
+}
+
+export interface InstrumentPresenceReport {
+  stems: Record<StemName, StemPresenceInfo>;
+  guitar_count: 0 | 1 | 2;
+  guitar_stereo_pan_std?: number;
+  guitar_side_mid_ratio?: number;
+  guitar_polyphony_ratio?: number;
+  guitar_lr_chroma_corr?: number;
+  guitar_lr_onset_agreement?: number;
+  skipped_midi_stems: StemName[];
+}
+
 export interface SeparationResult {
   sha256: string;
   engine: SeparationEngineId;
@@ -92,6 +113,11 @@ export interface SeparationResult {
   beat_times?: number[];
   downbeat_offset?: number;
   tuning_cents?: number;
+  instrument_presence?: InstrumentPresenceReport | null;
+  guitar_lead_side?: "left" | "right";
+  guitar_center_solo_ratio?: number;
+  fallback_engine?: string | null;
+  fallback_reason?: string | null;
   stems: Record<StemName, string>;
   peaks: Record<StemName, number[]>;
   guitar_stems?: Partial<Record<GuitarSplitStemName, string>>;
@@ -132,6 +158,7 @@ export interface MidiCleanOptions {
   key_snap: boolean;
   key_snap_guitar_bass: boolean;
   multi_guitar_split: boolean;
+  force_transcribe_stems?: StemName[];
 }
 
 export interface MidiTrackSummary {
@@ -160,12 +187,16 @@ export interface MidiTranscriptionResult {
   options: MidiCleanOptions;
   guitar_split?: {
     collision_clusters?: number;
+    split_strategy?: string;
+    guitar_tone?: string;
     lcr_energy?: {
       left: number;
       center: number;
       right: number;
     };
   };
+  skipped_stems?: StemName[];
+  guitar_tone?: string | null;
   tracks: MidiTrackSummary[];
   multitrack_download_url: string;
   daw_pack_download_url: string;
@@ -426,6 +457,7 @@ export interface SystemHardwareResponse {
   cpu_cores: number;
   cpu_thread_preset: CpuThreadPreset;
   cpu_threads: number;
+  default_separation_engine: SeparationEngineId;
   cache_size_bytes: number;
   cache_size_mb: number;
   temp_size_bytes: number;
