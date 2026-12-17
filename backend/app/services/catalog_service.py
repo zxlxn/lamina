@@ -11,7 +11,12 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from app.config import Settings
+from app.config import (
+    Settings,
+    resolve_ffmpeg_bin,
+    resolve_ffprobe_bin,
+    subprocess_hidden_kwargs,
+)
 from app.schemas import (
     CatalogAlbumDetailResponse,
     CatalogAlbumItem,
@@ -829,6 +834,45 @@ def _sanitize_filename_part(value: str) -> str:
     return re.sub(r"\s+", " ", cleaned)[:120]
 
 
+_YTDLP_CLIENT_TIERS: tuple[list[str], ...] = (
+    ["android_vr", "tv"],
+    ["ios", "mweb"],
+    ["web_safari", "default"],
+)
+
+
+def _extract_info_with_client_fallback(
+    url: str,
+    base_opts: dict[str, Any],
+    download: bool,
+    tmp_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Run yt-dlp extract_info across multiple YouTube player_client tiers to avoid HTTP 403."""
+    last_exc: Exception | None = None
+    for idx, clients in enumerate(_YTDLP_CLIENT_TIERS):
+        if download and idx > 0 and tmp_dir is not None and tmp_dir.exists():
+            for part_file in tmp_dir.glob("*.part"):
+                part_file.unlink(missing_ok=True)
+
+        attempt_opts = dict(base_opts)
+        existing_extractor_args = dict(attempt_opts.get("extractor_args") or {})
+        existing_yt_args = dict(existing_extractor_args.get("youtube") or {})
+        existing_yt_args["player_client"] = list(clients)
+        existing_extractor_args["youtube"] = existing_yt_args
+        attempt_opts["extractor_args"] = existing_extractor_args
+
+        try:
+            with _create_ytdl(attempt_opts) as ydl:
+                return ydl.extract_info(url, download=download) or {}
+        except CatalogError:
+            raise
+        except Exception as exc:
+            last_exc = exc
+            continue
+
+    raise CatalogError(f"Failed to download audio stream: {last_exc}") from last_exc
+
+
 def import_youtube_audio(
     req: CatalogImportRequest,
     settings: Settings,
@@ -856,6 +900,8 @@ def import_youtube_audio(
         )
 
     settings.ensure_dirs()
+    ffmpeg_bin = resolve_ffmpeg_bin(settings.ffmpeg_bin)
+    ffprobe_bin = resolve_ffprobe_bin(settings.ffprobe_bin)
     tmp_dir = settings.uploads_dir / f"ytdl_{uuid.uuid4().hex}"
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
@@ -865,9 +911,13 @@ def import_youtube_audio(
             "no_warnings": True,
             "skip_download": True,
             "noplaylist": True,
+            "ffmpeg_location": ffmpeg_bin,
         }
-        with _create_ytdl(probe_opts) as ydl:
-            info = ydl.extract_info(norm_url, download=False) or {}
+        info = _extract_info_with_client_fallback(
+            norm_url,
+            probe_opts,
+            download=False,
+        )
 
         pre_duration = info.get("duration")
         if (
@@ -885,9 +935,17 @@ def import_youtube_audio(
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
+            "ffmpeg_location": ffmpeg_bin,
         }
-        with _create_ytdl(dl_opts) as ydl:
-            dl_info = ydl.extract_info(norm_url, download=True) or info
+        dl_info = (
+            _extract_info_with_client_fallback(
+                norm_url,
+                dl_opts,
+                download=True,
+                tmp_dir=tmp_dir,
+            )
+            or info
+        )
 
         candidates = [
             p
@@ -905,7 +963,7 @@ def import_youtube_audio(
             try:
                 proc = subprocess.run(
                     [
-                        settings.ffmpeg_bin,
+                        ffmpeg_bin,
                         "-nostdin",
                         "-y",
                         "-v",
@@ -924,6 +982,7 @@ def import_youtube_audio(
                     text=True,
                     timeout=120,
                     check=False,
+                    **subprocess_hidden_kwargs(),
                 )
             except subprocess.TimeoutExpired as exc:
                 raise CatalogError("Audio container conversion timed out") from exc
@@ -984,7 +1043,7 @@ def import_youtube_audio(
             metadata = probe_audio_metadata(
                 audio_path,
                 max_duration_seconds=settings.max_duration_seconds,
-                ffprobe_bin=settings.ffprobe_bin,
+                ffprobe_bin=ffprobe_bin,
             )
         except AudioValidationError as exc:
             raise CatalogError(str(exc)) from exc

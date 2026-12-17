@@ -11,6 +11,7 @@ import numpy as np
 import soundfile as sf
 import torch
 
+from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
 from app.schemas import MidiBackendType, StemName
 from app.services.midi.types import NoteEvent
 from app.services.separation.base import cleanup_memory
@@ -55,8 +56,9 @@ def load_mono_16k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> np.ndarray:
             mono = librosa.resample(mono, orig_sr=int(sr), target_sr=DETTATO_SR)
         return mono.astype(np.float32, copy=False)
 
+    resolved_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     cmd = [
-        ffmpeg_bin,
+        resolved_ffmpeg,
         "-nostdin",
         "-v",
         "error",
@@ -77,6 +79,7 @@ def load_mono_16k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> np.ndarray:
             capture_output=True,
             timeout=60,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("ffmpeg 16kHz decode timed out for Dettato") from exc

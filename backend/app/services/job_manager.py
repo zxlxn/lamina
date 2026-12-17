@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import deque
 import json
 import multiprocessing
+import os
 import queue as std_queue
 import threading
 import time
@@ -297,6 +298,9 @@ class JobManager:
                 state = self._eta_states.get(job_id)
                 if state is not None:
                     state["last_eta_ts"] = now
+
+                os.environ.setdefault("PYTHONUTF8", "1")
+                os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
                 event_queue = self._mp_ctx.Queue()
                 proc = self._mp_ctx.Process(

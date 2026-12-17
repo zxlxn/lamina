@@ -9,6 +9,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
+from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
 from app.schemas import MusicAnalysisResult
 
 _PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -43,8 +44,9 @@ def _load_mono_for_analysis(
             sr = target_sr
         return mono.astype(np.float32, copy=False), sr
 
+    resolved_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     cmd = [
-        ffmpeg_bin,
+        resolved_ffmpeg,
         "-nostdin",
         "-v",
         "error",
@@ -67,6 +69,7 @@ def _load_mono_for_analysis(
             capture_output=True,
             timeout=60,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(

@@ -633,13 +633,15 @@ a:focus-visible {
   text-decoration: none;
 }
 
-.dl-pill:hover {
+.dl-pill:hover:not(:disabled) {
   background-color: var(--bg-surface-muted);
   color: var(--text-primary);
 }
 
+.dl-pill:disabled,
 .dl-pill--disabled {
   opacity: 0.45;
+  cursor: not-allowed;
   pointer-events: none;
 }
 

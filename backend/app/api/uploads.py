@@ -7,7 +7,7 @@ from pathlib import Path
 import aiofiles
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 
-from app.config import Settings
+from app.config import Settings, resolve_ffprobe_bin
 from app.schemas import UploadResponse
 from app.services.audio_metadata import AudioValidationError, probe_audio_metadata
 from app.services.cache import CacheManager
@@ -72,7 +72,7 @@ async def upload_audio(
             metadata = probe_audio_metadata(
                 temp_path,
                 max_duration_seconds=settings.max_duration_seconds,
-                ffprobe_bin=settings.ffprobe_bin,
+                ffprobe_bin=resolve_ffprobe_bin(settings.ffprobe_bin),
             )
         except AudioValidationError as exc:
             raise HTTPException(

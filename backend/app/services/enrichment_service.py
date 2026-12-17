@@ -8,7 +8,12 @@ from typing import Any
 
 import httpx
 
-from app.config import Settings
+from app.config import (
+    Settings,
+    resolve_ffmpeg_bin,
+    resolve_ffprobe_bin,
+    subprocess_hidden_kwargs,
+)
 from app.schemas import LyricLine, LyricsStatus, TrackEnrichmentResponse
 from app.services.cache import CacheManager
 
@@ -91,10 +96,12 @@ def _extract_local_tags_and_cover(
     if audio_path is None or not audio_path.exists():
         return tags, has_embedded_cover
 
+    resolved_ffprobe = resolve_ffprobe_bin(ffprobe_bin)
+    resolved_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     try:
         proc = subprocess.run(
             [
-                ffprobe_bin,
+                resolved_ffprobe,
                 "-v",
                 "error",
                 "-show_entries",
@@ -108,6 +115,7 @@ def _extract_local_tags_and_cover(
             text=True,
             timeout=60,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
         if proc.returncode == 0 and proc.stdout:
             payload = json.loads(proc.stdout)
@@ -122,7 +130,7 @@ def _extract_local_tags_and_cover(
         try:
             proc_cov = subprocess.run(
                 [
-                    ffmpeg_bin,
+                    resolved_ffmpeg,
                     "-nostdin",
                     "-y",
                     "-v",
@@ -141,6 +149,7 @@ def _extract_local_tags_and_cover(
                 text=True,
                 timeout=60,
                 check=False,
+                **subprocess_hidden_kwargs(),
             )
             if (
                 proc_cov.returncode == 0

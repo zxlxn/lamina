@@ -7,6 +7,7 @@ from pathlib import Path
 
 import soundfile as sf
 
+from app.config import resolve_ffprobe_bin, subprocess_hidden_kwargs
 from app.schemas import AudioMetadata
 
 ALLOWED_EXTENSIONS = {".wav", ".mp3", ".flac", ".m4a"}
@@ -21,8 +22,9 @@ def _probe_with_ffprobe(
     file_path: Path,
     ffprobe_bin: str,
 ) -> tuple[str, float, int, int]:
+    resolved_ffprobe = resolve_ffprobe_bin(ffprobe_bin)
     cmd = [
-        ffprobe_bin,
+        resolved_ffprobe,
         "-v",
         "error",
         "-select_streams",
@@ -41,10 +43,11 @@ def _probe_with_ffprobe(
             text=True,
             timeout=60,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
     except FileNotFoundError as exc:
         raise AudioValidationError(
-            f"ffprobe binary '{ffprobe_bin}' not found: {exc}"
+            f"ffprobe binary '{resolved_ffprobe}' not found: {exc}"
         ) from exc
     except subprocess.TimeoutExpired as exc:
         raise AudioValidationError(

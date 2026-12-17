@@ -8,6 +8,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
+from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
 from app.services.midi.types import NoteEvent
 
 GM_KICK = 36
@@ -25,8 +26,9 @@ def _load_mono_44k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[np.nda
             mono = librosa.resample(mono, orig_sr=int(sr), target_sr=44100)
         return mono.astype(np.float32, copy=False), 44100
 
+    resolved_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     cmd = [
-        ffmpeg_bin,
+        resolved_ffmpeg,
         "-nostdin",
         "-v",
         "error",
@@ -47,6 +49,7 @@ def _load_mono_44k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[np.nda
             capture_output=True,
             timeout=60,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("ffmpeg drum decode timed out") from exc

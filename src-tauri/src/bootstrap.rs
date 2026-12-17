@@ -224,14 +224,10 @@ fn detect_compute_backend() -> &'static str {
 
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        if let Ok(status) = Command::new("nvidia-smi")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-        {
+        let mut cmd = Command::new("nvidia-smi");
+        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        backend::apply_no_window(&mut cmd);
+        if let Ok(status) = cmd.status() {
             if status.success() {
                 return "cu124";
             }
@@ -315,13 +311,10 @@ fn ensure_uv(app: &tauri::AppHandle, app_data_dir: &Path) -> Result<PathBuf, Str
     let mut path_cmd = Command::new(uv_binary_name());
     path_cmd
         .arg("--version")
+        .env("PATH", backend::build_enriched_path(app_data_dir))
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        path_cmd.creation_flags(0x08000000);
-    }
+    backend::apply_no_window(&mut path_cmd);
     if let Ok(status) = path_cmd.status() {
         if status.success() {
             return Ok(PathBuf::from(uv_binary_name()));
@@ -521,6 +514,7 @@ fn read_stream_lines<R: Read>(
 
 fn run_streaming_cmd(
     app: &tauri::AppHandle,
+    app_data_dir: &Path,
     program: &Path,
     args: &[&str],
     envs: &[(&str, &Path)],
@@ -531,7 +525,9 @@ fn run_streaming_cmd(
 ) -> Result<(), String> {
     let mut cmd = Command::new(program);
     cmd.args(args)
+        .env("PATH", backend::build_enriched_path(app_data_dir))
         .env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -539,11 +535,7 @@ fn run_streaming_cmd(
         cmd.env(k, v);
     }
 
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-    }
+    backend::apply_no_window(&mut cmd);
 
     let mut child = cmd
         .spawn()
@@ -605,6 +597,29 @@ fn run_streaming_cmd(
 
     emit_progress(app, phase, max_pct, &current_detail, None, None, None);
     Ok(())
+}
+
+fn venv_has_matching_torch(
+    venv_python: &Path,
+    app_data_dir: &Path,
+    compute_backend: &str,
+) -> bool {
+    if !venv_python.is_file() {
+        return false;
+    }
+    let check_script = match compute_backend {
+        "cu124" => "import torch, torchaudio; assert '+cu' in torch.__version__ or torch.cuda.is_available()",
+        _ => "import torch, torchaudio",
+    };
+    let mut cmd = Command::new(venv_python);
+    cmd.args(["-c", check_script])
+        .env("PATH", backend::build_enriched_path(app_data_dir))
+        .env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    backend::apply_no_window(&mut cmd);
+    cmd.status().map(|s| s.success()).unwrap_or(false)
 }
 
 fn write_runtime_requirements(src: &Path, dst: &Path) -> Result<(), String> {
@@ -676,25 +691,27 @@ fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
             .map_err(|e| format!("Failed to create python install dir: {e}"))?;
         let uv_envs = [("UV_PYTHON_INSTALL_DIR", uv_python_dir.as_path())];
 
-        // 1) 0–15%: Python 3.11 runtime + venv
+        // 1) 0–15%: Python 3.11 runtime + venv (reuse existing venv across app updates)
         emit_progress(app, "python", 1, "uv", None, None, None);
         let uv_bin = ensure_uv(app, &app_data_dir)?;
 
-        run_streaming_cmd(
-            app,
-            &uv_bin,
-            &["python", "install", PYTHON_VERSION],
-            &uv_envs,
-            "python",
-            4,
-            11,
-            "Python 3.11",
-        )?;
-
         if !venv_python.is_file() {
+            run_streaming_cmd(
+                app,
+                &app_data_dir,
+                &uv_bin,
+                &["python", "install", PYTHON_VERSION],
+                &uv_envs,
+                "python",
+                4,
+                11,
+                "Python 3.11",
+            )?;
+
             let venv_str = venv_dir.to_string_lossy().to_string();
             run_streaming_cmd(
                 app,
+                &app_data_dir,
                 &uv_bin,
                 &["venv", "--python", PYTHON_VERSION, &venv_str],
                 &uv_envs,
@@ -704,59 +721,66 @@ fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
                 "venv",
             )?;
         } else {
-            emit_progress(app, "python", 15, "venv", None, None, None);
+            emit_progress(app, "python", 15, "venv (cached)", None, None, None);
         }
 
-        // 2) 15–55%: PyTorch engine (MPS on Apple Silicon, CUDA cu124 on Windows NVIDIA, else CPU; zero TensorFlow)
+        // 2) 15–55%: PyTorch engine (reuse cached ~2GB torch+torchaudio across app updates when compatible)
         let venv_py_str = venv_python.to_string_lossy().to_string();
-        let torch_args: Vec<&str> = match compute_backend.as_str() {
-            "cu124" => vec![
-                "pip",
-                "install",
-                "--python",
-                &venv_py_str,
-                "torch>=2.3.0",
-                "torchaudio>=2.3.0",
-                "--index-url",
-                "https://download.pytorch.org/whl/cu124",
-            ],
-            "cpu" => vec![
-                "pip",
-                "install",
-                "--python",
-                &venv_py_str,
-                "torch>=2.3.0",
-                "torchaudio>=2.3.0",
-                "--index-url",
-                "https://download.pytorch.org/whl/cpu",
-            ],
-            _ => vec![
-                "pip",
-                "install",
-                "--python",
-                &venv_py_str,
-                "torch>=2.3.0",
-                "torchaudio>=2.3.0",
-            ],
-        };
-        let torch_label = format!("torch ({compute_backend})");
-        run_streaming_cmd(
-            app,
-            &uv_bin,
-            &torch_args,
-            &uv_envs,
-            "pytorch",
-            15,
-            55,
-            &torch_label,
-        )?;
+        if venv_has_matching_torch(&venv_python, &app_data_dir, &compute_backend) {
+            let cached_label = format!("torch ({compute_backend} cached)");
+            emit_progress(app, "pytorch", 55, &cached_label, None, None, None);
+        } else {
+            let torch_args: Vec<&str> = match compute_backend.as_str() {
+                "cu124" => vec![
+                    "pip",
+                    "install",
+                    "--python",
+                    &venv_py_str,
+                    "torch>=2.3.0",
+                    "torchaudio>=2.3.0",
+                    "--index-url",
+                    "https://download.pytorch.org/whl/cu124",
+                ],
+                "cpu" => vec![
+                    "pip",
+                    "install",
+                    "--python",
+                    &venv_py_str,
+                    "torch>=2.3.0",
+                    "torchaudio>=2.3.0",
+                    "--index-url",
+                    "https://download.pytorch.org/whl/cpu",
+                ],
+                _ => vec![
+                    "pip",
+                    "install",
+                    "--python",
+                    &venv_py_str,
+                    "torch>=2.3.0",
+                    "torchaudio>=2.3.0",
+                ],
+            };
+            let torch_label = format!("torch ({compute_backend})");
+            run_streaming_cmd(
+                app,
+                &app_data_dir,
+                &uv_bin,
+                &torch_args,
+                &uv_envs,
+                "pytorch",
+                15,
+                55,
+                &torch_label,
+            )?;
+        }
 
-        // 3) 55–80%: Audio & score transcription packages
+        // 3) 55–80%: Audio & score transcription packages (incremental sync inside existing venv)
         let runtime_reqs = app_data_dir.join("requirements-runtime.txt");
         write_runtime_requirements(&requirements_path, &runtime_reqs)?;
         let reqs_str = runtime_reqs.to_string_lossy().to_string();
         run_streaming_cmd(
             app,
+            &app_data_dir,
             &uv_bin,
             &["pip", "install", "--python", &venv_py_str, "-r", &reqs_str],
             &uv_envs,
@@ -780,6 +804,7 @@ fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
         } else {
             run_streaming_cmd(
                 app,
+                &app_data_dir,
                 &venv_python,
                 &[&script_str, "--output", &onnx_str],
                 &[],

@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -10,6 +10,40 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 const MAX_LOG_LINES: usize = 200;
+
+pub fn apply_no_window(_cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        _cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+}
+
+pub fn build_enriched_path(app_data_dir: &Path) -> OsString {
+    let mut entries: Vec<PathBuf> = vec![app_data_dir.join("bin")];
+
+    #[cfg(target_os = "macos")]
+    {
+        entries.push(PathBuf::from("/opt/homebrew/bin"));
+        entries.push(PathBuf::from("/usr/local/bin"));
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        entries.push(PathBuf::from("/usr/local/bin"));
+    }
+
+    if let Some(existing) = std::env::var_os("PATH") {
+        for p in std::env::split_paths(&existing) {
+            if !p.as_os_str().is_empty() && !entries.iter().any(|e| e == &p) {
+                entries.push(p);
+            }
+        }
+    }
+
+    std::env::join_paths(entries).unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default())
+}
 
 pub struct BackendProcess {
     pub child: Child,
@@ -96,10 +130,12 @@ pub fn spawn_backend(
         &port.to_string(),
     ])
     .current_dir(&data_dir)
+    .env("PATH", build_enriched_path(app_data_dir))
     .env("LAMINA_TMP_DIR", &data_dir)
     .env("LAMINA_BASIC_PITCH_ONNX_PATH", &onnx_path)
     .env("PYTHONPATH", &pythonpath)
     .env("PYTHONUTF8", "1")
+    .env("PYTHONIOENCODING", "utf-8")
     .env("PYTHONUNBUFFERED", "1")
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
@@ -115,12 +151,7 @@ pub fn spawn_backend(
         }
     }
 
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    apply_no_window(&mut cmd);
 
     let mut child = cmd
         .spawn()
@@ -227,12 +258,10 @@ pub fn stop_backend(proc: &mut BackendProcess) {
 
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let _ = Command::new("taskkill")
-            .args(["/F", "/T", "/PID", &pid.to_string()])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
+        let mut kill_cmd = Command::new("taskkill");
+        kill_cmd.args(["/F", "/T", "/PID", &pid.to_string()]);
+        apply_no_window(&mut kill_cmd);
+        let _ = kill_cmd.status();
         let _ = proc.child.kill();
         let _ = proc.child.wait();
     }

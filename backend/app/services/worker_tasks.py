@@ -9,6 +9,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
+from app.config import resolve_ffmpeg_bin, resolve_ffprobe_bin
 from app.schemas import MidiCleanOptions, STEM_NAMES, SeparationEngineId
 from app.services.audio_metadata import probe_audio_metadata
 from app.services.cache import CacheManager
@@ -33,6 +34,18 @@ def run_isolated_task(
     event_queue: Any,
 ) -> None:
     """Worker entrypoint executed in a spawned child process."""
+    os.environ.setdefault("PYTHONUTF8", "1")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+    ffmpeg_bin = resolve_ffmpeg_bin(ffmpeg_bin)
+    ffprobe_bin = resolve_ffprobe_bin(ffprobe_bin)
+
     worker_pid = os.getpid()
     stderr_buffer = io.StringIO()
 

@@ -10,6 +10,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
+from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
 from app.schemas import MidiBackendType, StemName
 from app.services.midi.types import NoteEvent
 
@@ -36,8 +37,9 @@ def _load_mono_22k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[np.nda
             mono = librosa.resample(mono, orig_sr=int(sr), target_sr=_BP_SAMPLE_RATE)
         return mono.astype(np.float32, copy=False), _BP_SAMPLE_RATE
 
+    resolved_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     cmd = [
-        ffmpeg_bin,
+        resolved_ffmpeg,
         "-nostdin",
         "-v",
         "error",
@@ -58,6 +60,7 @@ def _load_mono_22k(audio_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[np.nda
             capture_output=True,
             timeout=60,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("ffmpeg decode timed out for pitched transcription") from exc

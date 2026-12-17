@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   Download,
   Guitar,
@@ -8,7 +8,7 @@ import {
   RotateCcw,
   VolumeX,
 } from "lucide-react";
-import { getStemDownloadUrl } from "../api/client";
+import { downloadFileFromApi, getStemDownloadUrl } from "../api/client";
 import type { StemMixerEngine } from "../audio/StemMixerEngine";
 import { useI18n } from "../i18n/I18nContext";
 import {
@@ -162,6 +162,28 @@ export function StemMixer({
   const { messages, format } = useI18n();
   const canvasRefs = useRef<Partial<Record<StemName, HTMLCanvasElement | null>>>({});
   const meterRefs = useRef<Partial<Record<StemName, HTMLDivElement | null>>>({});
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const handleStemDownload = async (
+    stem: StemName,
+    ext: AudioExportFormat,
+  ) => {
+    if (!sha256) return;
+    const key = `${stem}:${ext}`;
+    setDownloadingKey(key);
+    setDownloadError(null);
+    try {
+      await downloadFileFromApi(
+        getStemDownloadUrl(sha256, stem, ext, engine),
+        `${stem}.${ext}`,
+      );
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDownloadingKey((prev) => (prev === key ? null : prev));
+    }
+  };
 
   const anySolo = STEM_NAMES.some((stem) => tracks[stem].solo);
 
@@ -338,9 +360,9 @@ export function StemMixer({
         </div>
       )}
 
-      {mixerError && (
+      {(mixerError || downloadError) && (
         <div className="alert-error" role="alert" style={{ marginBottom: "12px" }}>
-          <span>{mixerError}</span>
+          <span>{downloadError || mixerError}</span>
         </div>
       )}
 
@@ -438,20 +460,22 @@ export function StemMixer({
               <div className="stem-downloads">
                 {hasSeparation && sha256 ? (
                   <>
-                    <a
+                    <button
+                      type="button"
                       className="dl-pill"
-                      href={getStemDownloadUrl(sha256, spec.id, "mp3", engine)}
-                      download
+                      disabled={downloadingKey === `${spec.id}:mp3`}
+                      onClick={() => void handleStemDownload(spec.id, "mp3")}
                     >
                       {messages.mixer.downloadMp3}
-                    </a>
-                    <a
+                    </button>
+                    <button
+                      type="button"
                       className="dl-pill"
-                      href={getStemDownloadUrl(sha256, spec.id, "wav", engine)}
-                      download
+                      disabled={downloadingKey === `${spec.id}:wav`}
+                      onClick={() => void handleStemDownload(spec.id, "wav")}
                     >
                       {messages.mixer.downloadWav}
-                    </a>
+                    </button>
                   </>
                 ) : (
                   <>

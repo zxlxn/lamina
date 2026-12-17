@@ -11,6 +11,7 @@ from typing import Callable
 import numpy as np
 import soundfile as sf
 
+from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
 from app.schemas import STEM_NAMES, SeparationEngineId, StemName
 
 ProgressCallback = Callable[[float, str], None]
@@ -33,8 +34,9 @@ def decode_audio_stereo_f32(
     ffmpeg_bin: str = "ffmpeg",
 ) -> np.ndarray:
     """Decode WAV/MP3/FLAC/M4A to shape (2, samples) float32 via ffmpeg."""
+    resolved_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     cmd = [
-        ffmpeg_bin,
+        resolved_ffmpeg,
         "-nostdin",
         "-v",
         "error",
@@ -55,6 +57,7 @@ def decode_audio_stereo_f32(
             capture_output=True,
             timeout=180,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"ffmpeg stereo decode timed out for {audio_path.name}") from exc

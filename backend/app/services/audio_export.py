@@ -7,6 +7,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
+from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
 from app.schemas import AudioExportFormat, StemName, TrackMixSetting
 
 
@@ -58,8 +59,9 @@ def ensure_stem_mp3(
 
     target_mp3.parent.mkdir(parents=True, exist_ok=True)
     tmp_mp3 = target_mp3.with_name(f".{target_mp3.stem}.{uuid.uuid4().hex}.tmp.mp3")
+    resolved_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     cmd = [
-        ffmpeg_bin,
+        resolved_ffmpeg,
         "-nostdin",
         "-y",
         "-v",
@@ -82,6 +84,7 @@ def ensure_stem_mp3(
             text=True,
             timeout=180,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
     except subprocess.TimeoutExpired as exc:
         if tmp_mp3.exists():
@@ -113,7 +116,8 @@ def render_custom_mix(
     exports_dir.mkdir(parents=True, exist_ok=True)
     out_path = exports_dir / f"mix_{uuid.uuid4().hex}.{output_format}"
 
-    cmd: list[str] = [ffmpeg_bin, "-nostdin", "-y", "-v", "error"]
+    resolved_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
+    cmd: list[str] = [resolved_ffmpeg, "-nostdin", "-y", "-v", "error"]
     filter_parts: list[str] = []
     mixed_labels: list[str] = []
 
@@ -150,6 +154,7 @@ def render_custom_mix(
             text=True,
             timeout=180,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
     except subprocess.TimeoutExpired as exc:
         if out_path.exists():

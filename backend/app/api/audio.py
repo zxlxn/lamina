@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 
-from app.config import Settings
+from app.config import Settings, resolve_ffmpeg_bin
 from app.schemas import (
     AudioExportFormat,
     EngineInfo,
@@ -110,7 +110,7 @@ def download_stem(
         mp3_path = ensure_stem_mp3(
             stem_wav=stem_wav,
             target_mp3=target_mp3,
-            ffmpeg_bin=settings.ffmpeg_bin,
+            ffmpeg_bin=resolve_ffmpeg_bin(settings.ffmpeg_bin),
         )
     except RuntimeError as exc:
         raise HTTPException(
@@ -144,7 +144,7 @@ def export_custom_mix(
             tracks=body.tracks,
             output_format=body.format,
             exports_dir=settings.exports_dir,
-            ffmpeg_bin=settings.ffmpeg_bin,
+            ffmpeg_bin=resolve_ffmpeg_bin(settings.ffmpeg_bin),
         )
     except ValueError as exc:
         raise HTTPException(

@@ -413,3 +413,98 @@ def test_catalog_country_resolution_and_hybrid_ranking(
     assert songs[0]["track_id"] == "1002"
     assert "Piano Cover Channel" not in songs[0]["artist"]
     assert "CoverUser" not in songs[0]["artist"]
+
+
+def test_import_youtube_audio_retries_on_403_and_passes_ffmpeg_location(
+    client: TestClient,
+    sample_wav_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import config as app_config
+
+    monkeypatch.setattr(app_config, "resolve_ffmpeg_bin", lambda configured=None: "/mock/bin/ffmpeg")
+    monkeypatch.setattr(catalog_service, "resolve_ffmpeg_bin", lambda configured=None: "/mock/bin/ffmpeg")
+    monkeypatch.setattr(catalog_service, "resolve_ffprobe_bin", lambda configured=None: "ffprobe")
+
+    observed_dl_clients: list[list[str]] = []
+    observed_ffmpeg_locations: list[str] = []
+    observed_formats: list[str] = []
+
+    class _RetryingYdl:
+        def __init__(self, opts: dict):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def extract_info(self, url: str, download: bool = True):
+            clients = list((self.opts.get("extractor_args") or {}).get("youtube", {}).get("player_client") or [])
+            observed_ffmpeg_locations.append(str(self.opts.get("ffmpeg_location") or ""))
+            if not download:
+                return {"id": "retry403vid", "duration": 1.0, "title": "Retry Song", "artist": "Tester"}
+
+            observed_dl_clients.append(clients)
+            observed_formats.append(str(self.opts.get("format") or ""))
+            if clients == ["android_vr", "tv"]:
+                raise RuntimeError("HTTP Error 403: Forbidden")
+
+            outtmpl = self.opts["outtmpl"]
+            target = Path(outtmpl.replace("%(id)s", "retry403vid").replace("%(ext)s", "wav"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(sample_wav_path, target)
+            return {"id": "retry403vid", "duration": 1.0, "title": "Retry Song", "artist": "Tester"}
+
+    monkeypatch.setattr(catalog_service, "_create_ytdl", lambda opts: _RetryingYdl(opts))
+
+    resp = client.post("/api/catalog/import", json={"video_id": "retry403vid"})
+    assert resp.status_code == 200, resp.text
+    assert len(resp.json()["sha256"]) == 64
+    assert observed_dl_clients == [["android_vr", "tv"], ["ios", "mweb"]]
+    assert observed_formats == [
+        "bestaudio[ext=m4a]/bestaudio/best",
+        "bestaudio[ext=m4a]/bestaudio/best",
+    ]
+    assert all(loc == "/mock/bin/ffmpeg" for loc in observed_ffmpeg_locations)
+
+
+def test_resolve_ffprobe_bin_fallback_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+    from app import config as app_config
+
+    app_config.clear_media_binary_cache()
+    monkeypatch.delenv("LAMINA_FFPROBE_BIN", raising=False)
+
+    # 1) Explicit LAMINA_FFPROBE_BIN takes highest priority
+    monkeypatch.setenv("LAMINA_FFPROBE_BIN", "/custom/ffprobe")
+    monkeypatch.setattr(app_config.shutil, "which", lambda name: None)
+    assert app_config.resolve_ffprobe_bin() == "/custom/ffprobe"
+
+    # 2) shutil.which on PATH when env var is unset
+    monkeypatch.delenv("LAMINA_FFPROBE_BIN", raising=False)
+    monkeypatch.setattr(app_config.shutil, "which", lambda name: "/usr/bin/ffprobe" if name == "ffprobe" else None)
+    assert app_config.resolve_ffprobe_bin() == "/usr/bin/ffprobe"
+
+    # 3) static_ffmpeg fallback when PATH and standard macOS locations have no ffprobe
+    monkeypatch.setattr(app_config.shutil, "which", lambda name: None)
+    monkeypatch.setattr(app_config.Path, "is_file", lambda self: False)
+
+    fake_ffmpeg = str(tmp_path / "static_ffmpeg")
+    fake_ffprobe = str(tmp_path / "static_ffprobe")
+    fake_run_mod = types.ModuleType("static_ffmpeg.run")
+    fake_run_mod.get_or_fetch_platform_executables_else_raise = lambda: (fake_ffmpeg, fake_ffprobe)
+    fake_pkg = types.ModuleType("static_ffmpeg")
+    fake_pkg.run = fake_run_mod
+    monkeypatch.setitem(sys.modules, "static_ffmpeg", fake_pkg)
+    monkeypatch.setitem(sys.modules, "static_ffmpeg.run", fake_run_mod)
+    app_config.clear_media_binary_cache()
+
+    assert app_config.resolve_ffmpeg_bin() == fake_ffmpeg
+    assert app_config.resolve_ffprobe_bin() == fake_ffprobe
+    app_config.clear_media_binary_cache()

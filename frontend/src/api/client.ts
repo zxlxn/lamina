@@ -311,6 +311,37 @@ function parseFilenameFromContentDisposition(
   return fallback;
 }
 
+async function saveBlobFromResponse(
+  res: Response,
+  fallbackName: string,
+): Promise<void> {
+  const blob = await res.blob();
+  const downloadName = parseFilenameFromContentDisposition(
+    res.headers.get("Content-Disposition"),
+    fallbackName,
+  );
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = downloadName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function downloadFileFromApi(
+  urlOrPath: string,
+  fallbackFilename: string,
+): Promise<void> {
+  const res = await fetch(resolveApiUrl(urlOrPath));
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  await saveBlobFromResponse(res, fallbackFilename);
+}
+
 export async function exportCustomMix(
   sha256: string,
   payload: ExportMixRequest,
@@ -328,21 +359,8 @@ export async function exportCustomMix(
     throw new Error(await parseErrorDetail(res));
   }
 
-  const blob = await res.blob();
   const fallbackName = `${fallbackBaseName || "lamina_track"}_custom_MR.${payload.format}`;
-  const downloadName = parseFilenameFromContentDisposition(
-    res.headers.get("Content-Disposition"),
-    fallbackName,
-  );
-
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = downloadName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await saveBlobFromResponse(res, fallbackName);
 }
 
 export async function fetchCatalogSuggestions(

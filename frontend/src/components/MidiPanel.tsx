@@ -8,6 +8,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import {
+  downloadFileFromApi,
   getDawPackDownloadUrl,
   getMidiMultitrackDownloadUrl,
   getMidiTrackDownloadUrl,
@@ -79,6 +80,24 @@ export function MidiPanel({
 }: MidiPanelProps) {
   const { messages } = useI18n();
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const handleFileDownload = async (
+    key: string,
+    url: string,
+    fallbackFilename: string,
+  ) => {
+    setDownloadingKey(key);
+    setDownloadError(null);
+    try {
+      await downloadFileFromApi(url, fallbackFilename);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDownloadingKey((prev) => (prev === key ? null : prev));
+    }
+  };
 
   const isRunning =
     midiSubmitting ||
@@ -117,9 +136,9 @@ export function MidiPanel({
         </div>
       )}
 
-      {midiError && (
+      {(midiError || downloadError) && (
         <div className="alert-error" role="alert" style={{ marginBottom: "12px" }}>
-          <span>{midiError}</span>
+          <span>{downloadError || midiError}</span>
         </div>
       )}
 
@@ -154,29 +173,40 @@ export function MidiPanel({
             </div>
 
             <div className="mixer-export-group">
-              <a
+              <button
+                type="button"
                 className="btn btn--primary"
-                href={getMidiMultitrackDownloadUrl(
-                  sha256,
-                  midiResult.options_hash,
-                )}
-                download
+                disabled={downloadingKey === "multitrack"}
+                onClick={() =>
+                  void handleFileDownload(
+                    "multitrack",
+                    getMidiMultitrackDownloadUrl(sha256, midiResult.options_hash),
+                    "lamina_multitrack.mid",
+                  )
+                }
               >
                 <Download size={14} strokeWidth={1.5} />
                 {messages.midi.downloadAllMid}
-              </a>
-              <a
+              </button>
+              <button
+                type="button"
                 className="btn"
-                href={getDawPackDownloadUrl(
-                  sha256,
-                  separationEngine,
-                  midiResult.options_hash,
-                )}
-                download
+                disabled={downloadingKey === "daw-pack"}
+                onClick={() =>
+                  void handleFileDownload(
+                    "daw-pack",
+                    getDawPackDownloadUrl(
+                      sha256,
+                      separationEngine,
+                      midiResult.options_hash,
+                    ),
+                    "lamina_daw_pack.zip",
+                  )
+                }
               >
                 <FileArchive size={14} strokeWidth={1.5} />
                 {messages.midi.downloadDawZip}
-              </a>
+              </button>
             </div>
           </div>
 
@@ -203,17 +233,24 @@ export function MidiPanel({
                   </span>
 
                   <div className="stem-downloads">
-                    <a
+                    <button
+                      type="button"
                       className="dl-pill"
-                      href={getMidiTrackDownloadUrl(
-                        sha256,
-                        item.track,
-                        midiResult.options_hash,
-                      )}
-                      download
+                      disabled={downloadingKey === `track:${item.track}`}
+                      onClick={() =>
+                        void handleFileDownload(
+                          `track:${item.track}`,
+                          getMidiTrackDownloadUrl(
+                            sha256,
+                            item.track,
+                            midiResult.options_hash,
+                          ),
+                          `${item.track}.mid`,
+                        )
+                      }
                     >
                       {messages.midi.downloadTrackMid}
-                    </a>
+                    </button>
                   </div>
                 </div>
               );

@@ -11,7 +11,7 @@ from app.api.jobs import router as jobs_router
 from app.api.library import router as library_router
 from app.api.midi import router as midi_router
 from app.api.uploads import router as uploads_router
-from app.config import Settings
+from app.config import Settings, resolve_ffmpeg_bin, resolve_ffprobe_bin
 from app.schemas import HealthResponse
 from app.services.cache import CacheManager
 from app.services.job_manager import JobManager
@@ -27,8 +27,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job_manager = JobManager(
             cache=cache,
             jobs_dir=resolved_settings.jobs_dir,
-            ffmpeg_bin=resolved_settings.ffmpeg_bin,
-            ffprobe_bin=resolved_settings.ffprobe_bin,
+            ffmpeg_bin=resolve_ffmpeg_bin(resolved_settings.ffmpeg_bin),
+            ffprobe_bin=resolve_ffprobe_bin(resolved_settings.ffprobe_bin),
             max_duration_seconds=resolved_settings.max_duration_seconds,
             basic_pitch_onnx_path=resolved_settings.basic_pitch_onnx_path,
         )

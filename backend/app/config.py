@@ -1,10 +1,92 @@
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
+from typing import Any, Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+_STATIC_MEDIA_CACHE: tuple[str, str] | None = None
+
+
+def clear_media_binary_cache() -> None:
+    """Reset cached static-ffmpeg executable paths (mainly for unit tests)."""
+    global _STATIC_MEDIA_CACHE
+    _STATIC_MEDIA_CACHE = None
+
+
+def subprocess_hidden_kwargs() -> dict[str, Any]:
+    """Return Windows CREATE_NO_WINDOW kwargs to suppress console flicker."""
+    if sys.platform == "win32":
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)}
+    return {}
+
+
+def _resolve_static_media_pair() -> tuple[str, str] | None:
+    global _STATIC_MEDIA_CACHE
+    if _STATIC_MEDIA_CACHE is not None:
+        return _STATIC_MEDIA_CACHE
+    try:
+        from static_ffmpeg.run import get_or_fetch_platform_executables_else_raise
+
+        ffmpeg_path, ffprobe_path = get_or_fetch_platform_executables_else_raise()
+        if ffmpeg_path and ffprobe_path:
+            _STATIC_MEDIA_CACHE = (str(ffmpeg_path), str(ffprobe_path))
+            return _STATIC_MEDIA_CACHE
+    except Exception:
+        return None
+    return None
+
+
+def _resolve_media_binary(
+    kind: Literal["ffmpeg", "ffprobe"],
+    configured: str | None = None,
+) -> str:
+    env_var = "LAMINA_FFMPEG_BIN" if kind == "ffmpeg" else "LAMINA_FFPROBE_BIN"
+    candidates_to_check: list[str] = []
+
+    if configured and configured.strip() and configured.strip() != kind:
+        candidates_to_check.append(configured.strip())
+
+    env_val = os.environ.get(env_var, "").strip()
+    if env_val and env_val != kind:
+        candidates_to_check.append(env_val)
+
+    for cand in candidates_to_check:
+        found = shutil.which(cand)
+        if found:
+            return found
+        return cand
+
+    on_path = shutil.which(kind)
+    if on_path:
+        return on_path
+
+    if sys.platform == "darwin" or os.name == "posix":
+        for directory in ("/opt/homebrew/bin", "/usr/local/bin"):
+            candidate_path = Path(directory) / kind
+            if candidate_path.is_file():
+                return str(candidate_path)
+
+    static_pair = _resolve_static_media_pair()
+    if static_pair is not None:
+        return static_pair[0] if kind == "ffmpeg" else static_pair[1]
+
+    return kind
+
+
+def resolve_ffmpeg_bin(configured: str | None = None) -> str:
+    """Resolve ffmpeg executable via env, PATH, macOS Homebrew, or static-ffmpeg."""
+    return _resolve_media_binary("ffmpeg", configured=configured)
+
+
+def resolve_ffprobe_bin(configured: str | None = None) -> str:
+    """Resolve ffprobe executable via env, PATH, macOS Homebrew, or static-ffmpeg."""
+    return _resolve_media_binary("ffprobe", configured=configured)
 
 
 class Settings(BaseSettings):

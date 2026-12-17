@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
+from app.config import resolve_ffmpeg_bin, subprocess_hidden_kwargs
 from app.services.midi.types import NoteEvent
 
 
@@ -21,8 +22,9 @@ def _load_stereo_audio(
             data = np.repeat(data, 2, axis=1)
         return data[:, :2], int(sr)
 
+    resolved_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     cmd = [
-        ffmpeg_bin,
+        resolved_ffmpeg,
         "-nostdin",
         "-v",
         "error",
@@ -43,6 +45,7 @@ def _load_stereo_audio(
             capture_output=True,
             timeout=60,
             check=False,
+            **subprocess_hidden_kwargs(),
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("ffmpeg stereo decode timed out for LCR analysis") from exc
