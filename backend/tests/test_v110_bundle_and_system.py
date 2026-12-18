@@ -271,7 +271,7 @@ def test_system_hardware_settings_and_cache_clear(tmp_path: Path) -> None:
         assert hw["cpu_cores"] >= 1
         assert hw["cpu_threads"] >= 1
         assert hw["cpu_thread_preset"] == "auto_75"
-        assert hw["app_version"] == "1.1.0"
+        assert hw["app_version"] == "1.2.1"
 
         patch_resp = client.patch("/api/system/settings", json={"cpu_thread_preset": "quiet_50"})
         assert patch_resp.status_code == 200

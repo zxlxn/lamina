@@ -643,6 +643,8 @@ fn write_runtime_requirements(src: &Path, dst: &Path) -> Result<(), String> {
                 | "torchaudio"
                 | "pytest"
                 | "pytest-asyncio"
+                | "audio-separator"
+                | "diffq"
                 | "tensorflow"
                 | "tensorflow-cpu"
                 | "tensorflow-macos"
@@ -772,6 +774,8 @@ fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
                 "cu124" => vec![
                     "pip",
                     "install",
+                    "--only-binary",
+                    ":all:",
                     "--python",
                     &venv_py_str,
                     "torch>=2.3.0",
@@ -782,6 +786,8 @@ fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
                 "cpu" => vec![
                     "pip",
                     "install",
+                    "--only-binary",
+                    ":all:",
                     "--python",
                     &venv_py_str,
                     "torch>=2.3.0",
@@ -792,6 +798,8 @@ fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
                 _ => vec![
                     "pip",
                     "install",
+                    "--only-binary",
+                    ":all:",
                     "--python",
                     &venv_py_str,
                     "torch>=2.3.0",
@@ -828,6 +836,8 @@ fn run_bootstrap(app: &tauri::AppHandle) -> Result<(), String> {
         let mut pip_args: Vec<String> = vec![
             "pip".to_string(),
             "install".to_string(),
+            "--only-binary".to_string(),
+            ":all:".to_string(),
             "--python".to_string(),
             venv_py_str.clone(),
             "-r".to_string(),

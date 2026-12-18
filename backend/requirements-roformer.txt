@@ -1,2 +1,4 @@
-# Optional RoFormer vocal/instrumental separation engine (install separately to avoid dependency conflicts)
+# Optional Beta separation engine (BS-RoFormer-SW via audio-separator).
+# Kept separate from core backend/requirements.txt because some platforms pull diffq source builds.
+# When omitted, Lamina automatically falls back to built-in HTDemucs 6s with zero crash.
 audio-separator>=0.24.0

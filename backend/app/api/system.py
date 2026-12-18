@@ -24,7 +24,7 @@ from app.services.job_manager import JobManager
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
-_APP_VERSION = "1.2.0"
+_APP_VERSION = "1.2.1"
 
 
 def _dir_size_bytes(root: Path) -> int:

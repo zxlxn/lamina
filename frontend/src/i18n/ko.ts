@@ -319,7 +319,7 @@ export const ko: Messages = {
     tabAbout: "앱 정보",
     betaIntro: "안정화 전 실험적 음원 분리·채보 기능을 미리 테스트할 수 있습니다.",
     betaRoformerLabel: "고품질 6스템 트랙 분리 (BS-RoFormer-SW)",
-    betaRoformerDesc: "기본 엔진(HTDemucs 6s) 대신 BS-RoFormer-SW 모델로 분리합니다. 최초 1회 모델 다운로드(~700MB)가 필요하며 GPU/MPS 환경에서 권장됩니다.",
+    betaRoformerDesc: "기본 엔진(HTDemucs 6s) 대신 BS-RoFormer-SW 모델로 분리합니다. 선택 패키지(audio-separator)가 없는 환경에서는 자동으로 HTDemucs 6s로 안전 폴백합니다.",
     themeLabel: "테마",
     themeLight: "라이트",
     themeDark: "다크",

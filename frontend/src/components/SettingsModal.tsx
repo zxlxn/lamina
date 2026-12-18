@@ -165,7 +165,7 @@ export function SettingsModal({
       } else {
         setUpdateMsg(
           format(messages.settings.upToDate, {
-            version: hardware?.app_version || "1.2.0",
+            version: hardware?.app_version || "1.2.1",
           }),
         );
       }
@@ -539,7 +539,7 @@ export function SettingsModal({
                       {messages.settings.versionLabel}
                     </span>
                     <span className="settings-hw-val mono-num">
-                      Lamina v{hardware?.app_version ?? "1.2.0"}
+                      Lamina v{hardware?.app_version ?? "1.2.1"}
                     </span>
                   </div>
                   <div className="settings-hw-item">

@@ -46,6 +46,18 @@ jobs:
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
 
+      - name: Setup uv for zero-compiler wheel audit
+        uses: astral-sh/setup-uv@v5
+
+      - name: Verify zero-compiler Python wheels (--only-binary :all:)
+        shell: bash
+        run: |
+          uv pip compile backend/requirements.txt --python-version 3.11 --python-platform "${{ matrix.target }}" --only-binary :all: -o /tmp/lamina-wheel-audit.txt
+          if [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
+            uv pip compile backend/requirements.txt --python-version 3.11 --python-platform "${{ matrix.target }}" --only-binary :all: --extra-index-url https://download.pytorch.org/whl/cu124 --index-strategy unsafe-best-match -o /tmp/lamina-wheel-audit-cu124.txt
+          fi
+          rm -f /tmp/lamina-wheel-audit.txt /tmp/lamina-wheel-audit-cu124.txt
+
       - name: Build and release Tauri desktop installers
         uses: tauri-apps/tauri-action@v0
         env:

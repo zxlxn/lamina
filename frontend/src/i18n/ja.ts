@@ -319,7 +319,7 @@ export const ja: Messages = {
     tabAbout: "アプリ情報",
     betaIntro: "安定化前の実験的な分離・採譜機能を試すことができます。",
     betaRoformerLabel: "高精度6ステム分離 (BS-RoFormer-SW)",
-    betaRoformerDesc: "標準の HTDemucs 6s の代わりに BS-RoFormer-SW モデルで分離します。初回のみモデルダウンロード（約700MB）が必要で、GPU/MPS 環境で推奨されます。",
+    betaRoformerDesc: "標準の HTDemucs 6s の代わりに BS-RoFormer-SW モデルで分離します。オプションの audio-separator パッケージがない環境では自動的に HTDemucs 6s に安全フォールバックします。",
     themeLabel: "テーマ",
     themeLight: "ライト",
     themeDark: "ダーク",

@@ -319,7 +319,7 @@ export const en: Messages = {
     tabAbout: "About",
     betaIntro: "Preview experimental audio separation and transcription features before general release.",
     betaRoformerLabel: "High-Quality 6-Stem Separation (BS-RoFormer-SW)",
-    betaRoformerDesc: "Uses the BS-RoFormer-SW model instead of default HTDemucs 6s. Requires a one-time ~700MB model download and is recommended on GPU/MPS devices.",
+    betaRoformerDesc: "Uses the BS-RoFormer-SW model instead of default HTDemucs 6s. Safely falls back to HTDemucs 6s if the optional audio-separator package is not installed.",
     themeLabel: "Theme",
     themeLight: "Light",
     themeDark: "Dark",

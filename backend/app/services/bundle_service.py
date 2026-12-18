@@ -225,7 +225,7 @@ def export_lamina_bundle(
 
         manifest: dict[str, Any] = {
             "format_version": 1,
-            "app_version": "1.1.0",
+            "app_version": "1.2.1",
             "sha256": clean_sha,
             "quality": quality,
             "stem_codec": codec_ext,

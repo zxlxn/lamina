@@ -459,7 +459,7 @@ class SystemHardwareResponse(BaseModel):
     cache_size_mb: float
     temp_size_bytes: int
     temp_size_mb: float
-    app_version: str = "1.1.0"
+    app_version: str = "1.2.1"
 
 
 class SystemSettingsPatchRequest(BaseModel):
